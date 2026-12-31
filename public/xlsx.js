@@ -1,6 +1,9 @@
 'use strict';
 /* Minimal dependency-free .xlsx writer (Office Open XML) with RTL sheets and basic styles. */
-const zlib = require('zlib');
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('zlib'));
+  else root.MXLSX = factory(null);
+})(typeof self !== 'undefined' ? self : this, function (zlib) {
 
 /* ---------------- zip ---------------- */
 const CRC_TABLE = (() => {
@@ -11,32 +14,25 @@ const CRC_TABLE = (() => {
 function crc32(buf) { let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 
 function zip(files) {
-  const parts = [], central = [];
+  const parts = [], central = [], utf8 = new TextEncoder();
   let offset = 0;
+  const header = (size, fields) => { const v = new DataView(new ArrayBuffer(size)); fields.forEach(([at, val, len]) => v['setUint' + len * 8](at, val, true)); return new Uint8Array(v.buffer); };
   for (const f of files) {
-    const name = Buffer.from(f.name, 'utf8');
-    const data = Buffer.isBuffer(f.data) ? f.data : Buffer.from(f.data, 'utf8');
-    const comp = zlib.deflateRawSync(data);
+    const name = utf8.encode(f.name);
+    const data = typeof f.data === 'string' ? utf8.encode(f.data) : f.data;
+    const comp = zlib ? zlib.deflateRawSync(data) : data, method = zlib ? 8 : 0; // the browser stores uncompressed
     const crc = crc32(data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(8, 8);
-    local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12); local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(comp.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26); local.writeUInt16LE(0, 28);
+    const local = header(30, [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, method, 2], [12, 0x21, 2], [14, crc, 4], [18, comp.length, 4], [22, data.length, 4], [26, name.length, 2]]);
     parts.push(local, name, comp);
-    const cen = Buffer.alloc(46);
-    cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(0x0800, 8); cen.writeUInt16LE(8, 10);
-    cen.writeUInt16LE(0, 12); cen.writeUInt16LE(0x21, 14); cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(comp.length, 20); cen.writeUInt32LE(data.length, 24);
-    cen.writeUInt16LE(name.length, 28); cen.writeUInt16LE(0, 30); cen.writeUInt16LE(0, 32); cen.writeUInt16LE(0, 34); cen.writeUInt16LE(0, 36);
-    cen.writeUInt32LE(0, 38); cen.writeUInt32LE(offset, 42);
-    central.push(cen, name);
+    central.push(header(46, [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, method, 2], [14, 0x21, 2], [16, crc, 4], [20, comp.length, 4], [24, data.length, 4], [28, name.length, 2], [42, offset, 4]]), name);
     offset += 30 + name.length + comp.length;
   }
-  const cenBuf = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(0, 4); end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(cenBuf.length, 12); end.writeUInt32LE(offset, 16); end.writeUInt16LE(0, 20);
-  return Buffer.concat([...parts, cenBuf, end]);
+  const size = central.reduce((n, p) => n + p.length, 0);
+  const end = header(22, [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, offset, 4]]);
+  const all = [...parts, ...central, end];
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+  all.reduce((at, p) => (out.set(p, at), at + p.length), 0);
+  return typeof Buffer === 'function' ? Buffer.from(out.buffer) : out;
 }
 
 /* ---------------- xlsx ---------------- */
@@ -257,4 +253,5 @@ function reportWorkbook(R, user) {
   return buildXlsx([transactions, summary, cats, wallets, debts, goals]);
 }
 
-module.exports = { buildXlsx, reportWorkbook, zip, crc32 };
+return { buildXlsx, reportWorkbook, zip, crc32 };
+});

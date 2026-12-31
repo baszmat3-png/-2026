@@ -11,7 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { reportWorkbook } = require('./lib/xlsx');
+const { reportWorkbook } = require('./public/xlsx');
 const MX = require('./public/report-core');
 
 const PORT = process.env.PORT || 3000;

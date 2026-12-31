@@ -1,6 +1,6 @@
 /* Offline support: network first, cached copy when there is no connection. API calls are never cached. */
 const CACHE = 'masareefi-v1';
-const FILES = ['/', '/report-core.js', '/manifest.webmanifest', '/icon.svg'];
+const FILES = ['/', '/report-core.js', '/xlsx.js', '/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

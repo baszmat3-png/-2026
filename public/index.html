@@ -359,6 +359,7 @@ body.dark .toast{background:#E9EEF5;color:#0A0F1A}
 </div>
 
 <script src="report-core.js"></script>
+<script src="xlsx.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -1021,6 +1022,12 @@ async function doExport(){
   const r=exRange();const opts={...r,type:EX.type,wallet:EX.wallet};
   if(EX.fmt==='pdf'){buildPrintReport(MX.buildReport(S,opts));closeSheet();setTimeout(printReport,350);return}
   const b=$('#exBtn');b.disabled=true;b.textContent='جاري التجهيز...';
+  if(!window.Android||Android.saveFile){ // built on the device, works offline
+    const bytes=MXLSX.reportWorkbook(MX.buildReport(S,opts),USER),name=`masareefi-${toLocal(new Date()).slice(0,10)}.xlsx`;
+    closeSheet();
+    if(window.Android){let bin='';bytes.forEach(x=>bin+=String.fromCharCode(x));Android.saveFile(name,btoa(bin));return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes]));a.download=name;a.click();URL.revokeObjectURL(a.href);return;
+  }
   try{
     if(dirty)await pushData();
     if(dirty)throw new Error('تعذر مزامنة البيانات، تحقق من الإنترنت');

@@ -15,7 +15,7 @@
 ## هيكل المشروع
 ```
 server.js              الخادم (Node.js بدون إطار عمل) + API
-lib/xlsx.js            مولّد ملفات Excel
+public/xlsx.js         مولّد ملفات Excel
 public/index.html      التطبيق (واجهة المستخدم)
 public/report-core.js  منطق التقارير (مشترك بين الخادم والتطبيق)
 public/privacy.html    سياسة الخصوصية

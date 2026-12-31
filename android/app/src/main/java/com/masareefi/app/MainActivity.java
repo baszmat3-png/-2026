@@ -16,6 +16,7 @@ import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -37,7 +38,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final int FILE_REQ = 1001;
     private static final int SAVE_REQ = 1002;
-    private String pendingBackup;
+    private byte[] pendingFile;
     private String dailyYes = "";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -157,14 +158,24 @@ public class MainActivity extends Activity {
         /** "Save to phone": the user picks the folder */
         @JavascriptInterface
         public void saveBackup(String name, String json) {
+            createFile(name, "application/json", json.getBytes(StandardCharsets.UTF_8));
+        }
+
+        /** Excel export built on the device */
+        @JavascriptInterface
+        public void saveFile(String name, String base64) {
+            createFile(name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Base64.decode(base64, Base64.DEFAULT));
+        }
+
+        private void createFile(String name, String type, byte[] bytes) {
             runOnUiThread(() -> {
-                pendingBackup = json;
+                pendingFile = bytes;
                 Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/json")
+                        .setType(type)
                         .putExtra(Intent.EXTRA_TITLE, name);
                 try { startActivityForResult(create, SAVE_REQ); }
-                catch (Exception e) { Toast.makeText(MainActivity.this, "تعذر حفظ النسخة", Toast.LENGTH_LONG).show(); }
+                catch (Exception e) { Toast.makeText(MainActivity.this, "تعذر حفظ الملف", Toast.LENGTH_LONG).show(); }
             });
         }
 
@@ -233,14 +244,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == SAVE_REQ && resultCode == RESULT_OK && data != null && pendingBackup != null) {
+        if (requestCode == SAVE_REQ && resultCode == RESULT_OK && data != null && pendingFile != null) {
             try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-                out.write(pendingBackup.getBytes(StandardCharsets.UTF_8));
-                Toast.makeText(this, "تم حفظ النسخة", Toast.LENGTH_LONG).show();
+                out.write(pendingFile);
+                Toast.makeText(this, "تم الحفظ", Toast.LENGTH_LONG).show();
             } catch (Exception e) {
-                Toast.makeText(this, "تعذر حفظ النسخة", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show();
             }
-            pendingBackup = null;
+            pendingFile = null;
         }
         if (requestCode == FILE_REQ && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
