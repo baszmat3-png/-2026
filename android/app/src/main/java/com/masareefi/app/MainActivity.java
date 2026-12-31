@@ -2,6 +2,7 @@ package com.masareefi.app;
 
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -22,8 +23,17 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
 public class MainActivity extends Activity {
     private static final int FILE_REQ = 1001;
+    private static final int SAVE_REQ = 1002;
+    private String pendingBackup;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private boolean offline = false;
@@ -115,6 +125,42 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { offline = false; web.loadUrl(BuildConfig.APP_URL); });
         }
 
+        /** "Backup now": opens the share sheet so the file can be sent to Google Drive */
+        @JavascriptInterface
+        public void shareBackup(String name, String json) {
+            runOnUiThread(() -> {
+                try {
+                    File dir = new File(getCacheDir(), "backup");
+                    dir.mkdirs();
+                    File file = new File(dir, new File(name).getName());
+                    try (OutputStream out = new FileOutputStream(file)) { out.write(json.getBytes(StandardCharsets.UTF_8)); }
+                    Uri uri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", file);
+                    Intent send = new Intent(Intent.ACTION_SEND)
+                            .setType("application/json")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(ClipData.newRawUri(name, uri));
+                    startActivity(Intent.createChooser(send, "نسخ احتياطي"));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "تعذر إنشاء النسخة", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        /** "Save to phone": the user picks the folder */
+        @JavascriptInterface
+        public void saveBackup(String name, String json) {
+            runOnUiThread(() -> {
+                pendingBackup = json;
+                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(create, SAVE_REQ); }
+                catch (Exception e) { Toast.makeText(MainActivity.this, "تعذر حفظ النسخة", Toast.LENGTH_LONG).show(); }
+            });
+        }
+
         @JavascriptInterface
         public void print(String title) {
             runOnUiThread(() -> {
@@ -132,6 +178,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SAVE_REQ && resultCode == RESULT_OK && data != null && pendingBackup != null) {
+            try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                out.write(pendingBackup.getBytes(StandardCharsets.UTF_8));
+                Toast.makeText(this, "تم حفظ النسخة", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "تعذر حفظ النسخة", Toast.LENGTH_LONG).show();
+            }
+            pendingBackup = null;
+        }
         if (requestCode == FILE_REQ && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             fileCallback = null;

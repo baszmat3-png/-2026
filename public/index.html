@@ -669,7 +669,7 @@ function moreV(){
     ${li('🌙','#334155','الوضع الليلي','','toggleDark()',`<span class="sw ${S.dark?'on':''}"></span>`)}
     ${li('🔒','#0EA5E9','الرقم السري',S.pin?'مفعّل':'غير مفعّل','pinToggle()',`<span class="sw ${S.pin?'on':''}"></span>`)}
     ${li('👁️','#14B8A6','إخفاء الأرصدة','','toggleHide()',`<span class="sw ${S.hide?'on':''}"></span>`)}
-    ${li('☁️','#0FA968','نسخة احتياطية إضافية','بياناتك محفوظة تلقائياً على الخادم','backupSheet()')}
+    ${li('☁️','#0FA968','النسخ الاحتياطي','جوجل درايف أو الهاتف','backupSheet()')}
   </div>
   <div class="group-t">التقارير والتصدير</div>
   <div class="list">
@@ -878,16 +878,23 @@ function goalAdd(id,s){const g=S.goals.find(x=>x.id===id);const v=num($('#gadd')
 
 /* ---------- backup ---------- */
 function backupSheet(){sheet(`<div class="sh-title">حفظ واسترجاع البيانات</div>
-  <div class="card" style="font-size:13px;color:var(--muted);line-height:1.8">بياناتك محفوظة على هذا الجهاز فقط. انسخ النسخة الاحتياطية واحفظها في مكان آمن (ملاحظات، واتساب، إيميل) لتستعيدها لاحقاً.</div>
-  <div class="btns"><button class="btn primary" onclick="copyBackup()">📋 نسخ النسخة الاحتياطية</button></div>
-  <label class="field"><span>النسخة الاحتياطية</span><textarea id="bk" readonly onclick="this.select()">${esc(JSON.stringify(S))}</textarea></label>
-  <div class="lbl">استرجاع</div>
-  <label class="field"><span>الصق النسخة الاحتياطية هنا</span><textarea id="imp" placeholder='{"wallets":...}'></textarea></label>
-  <label class="field"><span>أو اختر ملف JSON</span><input type="file" accept=".json,application/json,text/plain" onchange="readImp(this)"></label>
-  <div class="btns"><button class="btn soft" onclick="doImport()">⬇️ استرجاع البيانات</button></div>`)}
-function copyBackup(){const t=JSON.stringify(S);try{navigator.clipboard.writeText(t).then(()=>toast('تم النسخ ✓'),()=>{$('#bk').select();toast('حدد النص وانسخه يدوياً')})}catch(e){$('#bk').select();toast('حدد النص وانسخه يدوياً')}}
-function readImp(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('#imp').value=r.result;toast('تم تحميل الملف، اضغط استرجاع')};r.readAsText(f)}
-function doImport(){try{const o=JSON.parse($('#imp').value);if(!Array.isArray(o.wallets)||!Array.isArray(o.tx))throw 0;S={budget:0,debts:[],goals:[],dark:false,pin:null,hide:false,...o};save();closeSheet();go('home');toast('تم استرجاع البيانات ✓')}catch(e){toast('النسخة غير صالحة')}}
+  <div class="card" style="font-size:13px;color:var(--muted);line-height:1.8">حسابك: <b class="num">${esc(USER.identifier)}</b><br>بياناتك تُزامن تلقائياً مع الخادم. ويمكنك أيضاً حفظ نسخة في جوجل درايف أو على الهاتف.</div>
+  <div class="btns"><button class="btn primary" onclick="shareBackup()">☁️ نسخ احتياطي الآن</button></div>
+  <p style="text-align:center;font-size:12px;color:var(--muted)">اختر «Drive» من قائمة المشاركة</p>
+  <div class="btns"><button class="btn soft" onclick="saveBackup()">📱 حفظ نسخة على الهاتف</button></div>
+  <div class="btns"><button class="btn soft" onclick="$('#impFile').click()">⬇️ استرجاع البيانات</button></div>
+  <input type="file" id="impFile" hidden onchange="readImp(this)">`)}
+const backupName=()=>`masareefi-backup-${toLocal(new Date()).slice(0,10)}.json`;
+const OLD_APP='حدّث تطبيق الأندرويد لاستخدام هذه الميزة';
+function saveBackup(){const t=JSON.stringify(S),name=backupName();
+  if(window.Android)return Android.saveBackup?Android.saveBackup(name,t):toast(OLD_APP);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'application/json'}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
+function shareBackup(){const t=JSON.stringify(S),name=backupName();
+  if(window.Android)return Android.shareBackup?Android.shareBackup(name,t):toast(OLD_APP);
+  const f=new File([t],name,{type:'text/plain'});
+  if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});else saveBackup()}
+function readImp(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>confirmBox('سيتم استبدال بياناتك الحالية ببيانات النسخة',()=>doImport(r.result));r.readAsText(f)}
+function doImport(text){try{const o=JSON.parse(text);if(!Array.isArray(o.wallets)||!Array.isArray(o.tx))throw 0;S={budget:0,debts:[],goals:[],dark:false,pin:null,hide:false,...o};save();closeSheet();go('home');toast('تم استرجاع البيانات ✓')}catch(e){toast('النسخة غير صالحة')}}
 
 /* ---------- PIN ---------- */
 let pinBuf='',pinMode='unlock',pinFirst='';
