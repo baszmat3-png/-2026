@@ -54,7 +54,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           URL="${INPUT_URL:-$VAR_URL}"
-          URL="${URL:-https://masareefi.onrender.com}"
+          URL="${URL:-https://masareefi-production.up.railway.app}"
           echo "Server URL: $URL"
           mkdir -p ../out
           if [ -n "$KEYSTORE_FILE" ]; then
