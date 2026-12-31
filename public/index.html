@@ -694,7 +694,7 @@ function moreV(){
   <div class="group-t">الحساب</div>
   <div class="list">
     ${li('👤','#3B82F6','معلومات الحساب','الاسم وكلمة المرور','accountSheet()')}
-    ${li('🚪','#64748B','تسجيل الخروج','','confirmBox(\'هل تريد تسجيل الخروج؟\',()=>logout())')}
+    ${li('🚪','#64748B','تسجيل الخروج','','confirmLogout()')}
     ${li('❌','#E5484D','حذف الحساب','حذف الحساب وكل البيانات نهائياً','deleteAccountSheet()')}
   </div>
   <p style="text-align:center;font-size:12px;margin-top:6px"><a href="/privacy" style="color:var(--muted)">سياسة الخصوصية</a></p>
@@ -737,6 +737,7 @@ function closeSheet(){$('#ov').classList.remove('open');$('#sheet').classList.re
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
 let confirmFn=null;
 function confirmBox(msg,fn){confirmFn=fn;sheet(`<div class="detail-head"><span class="ic" style="background:#E5484D22">⚠️</span><b style="font-size:18px">هل أنت متأكد؟</b><span>${msg}</span></div><div class="btns"><button class="btn danger" onclick="closeSheet();confirmFn&&confirmFn()">نعم، متابعة</button><button class="btn ghost" onclick="closeSheet()">إلغاء</button></div>`)}
+function confirmLogout(){confirmBox(dirty?'لديك تغييرات لم تتم مزامنتها، وستُحذف نهائياً إذا سجّلت الخروج الآن. اتصل بالإنترنت وانتظر المزامنة أولاً.':'هل تريد تسجيل الخروج؟',()=>logout())}
 function amtInput(el){let v=el.value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[^\d.]/g,'');const[a,b]=v.split('.');el.value=(a?Number(a).toLocaleString('en-US'):'')+(b!==undefined?'.'+b.slice(0,2):'')}
 const amtField=(id,label,val='')=>`<label class="field"><span>${label}</span><input id="${id}" inputmode="decimal" value="${val}" oninput="amtInput(this)" placeholder="0" style="direction:ltr;text-align:right"></label>`;
 function toggleDark(){S.dark=!S.dark;save();render()}
