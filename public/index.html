@@ -440,6 +440,7 @@ function logout(expired){
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&USER){if(dirty)pushData();else pullData()}});
 window.addEventListener('online',()=>{if(USER&&dirty)pushData()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
 /* ---------- auth screen ---------- */
 let authMode='login';
@@ -665,11 +666,6 @@ function moreV(){
   <div class="list">
     ${li('📊','#12A150','تصدير Excel','كل المعاملات والوارد والصادر والمتبقي','exportSheet(\'xlsx\')')}
     ${li('📄','#E5484D','تصدير PDF','تقرير مفصل جاهز للطباعة والمشاركة','exportSheet(\'pdf\')')}
-  </div>
-  <div class="group-t">البيانات</div>
-  <div class="list">
-    ${li('✨','#8B5CF6','تحميل بيانات تجريبية','','confirmBox(\'سيتم استبدال بياناتك ببيانات تجريبية\',()=>{S=seed();save();render()})')}
-    ${li('🧹','#E5484D','مسح جميع البيانات','يبقى حسابك ويُمسح محتواه','confirmBox(\'سيتم حذف كل المحافظ والمعاملات نهائياً\',wipe)')}
   </div>
   <div class="group-t">الحساب</div>
   <div class="list">
