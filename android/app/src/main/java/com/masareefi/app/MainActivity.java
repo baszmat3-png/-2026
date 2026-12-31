@@ -1,12 +1,16 @@
 package com.masareefi.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.print.PrintAttributes;
@@ -34,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int FILE_REQ = 1001;
     private static final int SAVE_REQ = 1002;
     private String pendingBackup;
+    private String dailyYes = "";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private boolean offline = false;
@@ -114,6 +119,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        if (savedInstanceState == null) readDaily(getIntent());
+
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(BuildConfig.APP_URL);
     }
@@ -161,6 +168,27 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** "HH:mm" turns the daily notification on, an empty string turns it off */
+        @JavascriptInterface
+        public void setDaily(String time) {
+            runOnUiThread(() -> {
+                getSharedPreferences(DailyReceiver.PREFS, MODE_PRIVATE).edit().putString(DailyReceiver.TIME, time).apply();
+                DailyReceiver.schedule(MainActivity.this);
+                if (!time.isEmpty() && Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                }
+            });
+        }
+
+        /** The day whose notification was answered with "yes", returned once */
+        @JavascriptInterface
+        public String takeDaily() {
+            String day = dailyYes;
+            dailyYes = "";
+            return day;
+        }
+
         @JavascriptInterface
         public void print(String title) {
             runOnUiThread(() -> {
@@ -173,6 +201,20 @@ public class MainActivity extends Activity {
                 pm.print(job, adapter, attrs);
             });
         }
+    }
+
+    private void readDaily(Intent intent) {
+        String day = intent.getStringExtra(DailyReceiver.EXTRA_DAY);
+        if (day == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        dailyYes = day;
+        ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(1);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readDaily(intent);
+        web.evaluateJavascript("window.__daily && window.__daily()", null);
     }
 
     @Override

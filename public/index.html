@@ -436,13 +436,13 @@ async function boot(){
   }catch(e){if(c&&c.S){S=normState(c.S);REV=c.REV||0;dirty=!!c.dirty}else{S=emptyState()}setSync('err')}
   startApp();if(dirty)scheduleSync();
 }
-function startApp(){$('#auth').classList.remove('show');view='home';render();addSalary();if(S.pin)showLock('unlock')}
+function startApp(){$('#auth').classList.remove('show');view='home';render();autoIncome();if(S.pin)showLock('unlock')}
 function logout(expired){
   clearTimeout(syncTimer);if(USER)ls.del(cacheKey());ls.del(TK);ls.del(UK);
-  TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();closeSheet();$('#lock').classList.remove('show');
+  TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();closeSheet();$('#lock').classList.remove('show');
   showAuth(expired?'انتهت الجلسة، سجّل الدخول مجدداً':'');
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&USER){if(dirty)pushData();else pullData();addSalary()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&USER){if(dirty)pushData();else pullData();autoIncome()}});
 window.addEventListener('online',()=>{if(USER&&dirty)pushData()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
@@ -659,13 +659,13 @@ function moreV(){
   <div class="group-t">الأدوات المالية</div>
   <div class="list">
     ${li('🎯','#0FA968','الميزانية الشهرية',S.budget?`${fmt(S.budget)} د.ع`:'غير محددة','budgetForm()')}
-    ${li('💼','#12A150','الراتب التلقائي',S.salary?`${fmt(S.salary.amount)} د.ع · يوم ${S.salary.day}`:'غير محدد','salaryForm()')}
     ${li('🤝','#E5484D','الديون والأقساط',`لك ${fmt(owed)} · عليك ${fmt(owe)}`,"go('debts')")}
     ${li('🏆','#F59E0B','الأهداف المالية',`${S.goals.length} هدف`,"go('goals')")}
     ${li('🗂️','#6366F1','الأقسام',`${EXP.length} للمصروف · ${INC.length} للدخل`,'catsSheet()')}
   </div>
   <div class="group-t">الإعدادات</div>
   <div class="list">
+    ${li('💼','#12A150','الدخل التلقائي',S.daily?`يومية ${fmt(S.daily.amount)} د.ع · ${S.daily.time}`:S.salary?`راتب ${fmt(S.salary.amount)} د.ع · يوم ${S.salary.day}`:'غير محدد','incomeForm()')}
     ${li('🌙','#334155','الوضع الليلي','','toggleDark()',`<span class="sw ${S.dark?'on':''}"></span>`)}
     ${li('🔒','#0EA5E9','الرقم السري',S.pin?'مفعّل':'غير مفعّل','pinToggle()',`<span class="sw ${S.pin?'on':''}"></span>`)}
     ${li('👁️','#14B8A6','إخفاء الأرصدة','','toggleHide()',`<span class="sw ${S.hide?'on':''}"></span>`)}
@@ -795,7 +795,7 @@ function renderWF(){sheet(`<div class="sh-title">${WD.id?'تعديل المحف�
   <div class="lbl">الأيقونة</div><div class="emo">${W_EMO.map(e=>`<button class="${WD.emoji===e?'on':''}" onclick="WD.emoji='${e}';renderWF()">${e}</button>`).join('')}</div>
   <div class="btns"><button class="btn primary" onclick="saveWallet()">حفظ</button></div>`)}
 function saveWallet(){if(!WD.name.trim())return toast('أدخل اسم المحفظة');const o={id:WD.id||uid(),name:WD.name.trim(),initial:num(WD.initial),color:WD.color,emoji:WD.emoji};
-  if(WD.id){if(wById(WD.id).fixed)o.name='راتب';Object.assign(wById(WD.id),o)}else S.wallets.push(o);save();closeSheet();render();toast('تم الحفظ ✓')}
+  if(WD.id){if(wById(WD.id).fixed)o.name=wById(WD.id).name;Object.assign(wById(WD.id),o)}else S.wallets.push(o);save();closeSheet();render();toast('تم الحفظ ✓')}
 function walletActions(id){const w=wById(id);const b=walletBal(id);
   const li=(e,t,fn,c='')=>`<button class="li" onclick="${fn}"><span class="ic" style="background:var(--chip)">${e}</span><div class="mid"><b style="${c}">${t}</b></div><span class="chev">‹</span></button>`;
   sheet(`<div class="detail-head"><span class="ic" style="background:${w.color}22">${w.emoji||'💰'}</span><b>${N(fmt(b))}</b><span>${esc(w.name)} · د.ع</span></div>
@@ -807,10 +807,36 @@ function walletActions(id){const w=wById(id);const b=walletBal(id);
    ${li('✏️','تعديل',`walletForm('${id}')`)}
    ${li('🗑️','حذف المحفظة',`confirmBox('سيتم حذف المحفظة وكل معاملاتها',()=>delWallet('${id}'))`,'color:var(--red)')}
   </div>`)}
-function delWallet(id){if(wById(id)?.fixed){closeSheet();return toast('محفظة الراتب ثابتة ولا تُحذف')}if(isLocked(id,...S.tx.filter(t=>t.wallet===id||t.to===id).flatMap(t=>[t.wallet,t.to])))return closeSheet();S.wallets=S.wallets.filter(w=>w.id!==id);S.tx=S.tx.filter(t=>t.wallet!==id&&t.to!==id);if(walletFilter===id)walletFilter=null;save();render();toast('تم حذف المحفظة')}
+function delWallet(id){if(wById(id)?.fixed){closeSheet();return toast('هذه محفظة ثابتة ولا تُحذف')}if(isLocked(id,...S.tx.filter(t=>t.wallet===id||t.to===id).flatMap(t=>[t.wallet,t.to])))return closeSheet();S.wallets=S.wallets.filter(w=>w.id!==id);S.tx=S.tx.filter(t=>t.wallet!==id&&t.to!==id);if(walletFilter===id)walletFilter=null;save();render();toast('تم حذف المحفظة')}
 
 /* ---------- salary ---------- */
-function salaryForm(){const c=S.salary;sheet(`<div class="sh-title">الراتب التلقائي</div><p style="text-align:center;color:var(--muted);font-size:13px">يُضاف شهرياً إلى محفظة «راتب» في اليوم الذي تحدده</p>
+const incomeTabs=k=>`<div class="seg" style="margin-bottom:14px"><button class="${k==='daily'?'on':''}" onclick="dailyForm()">يومية</button><button class="${k==='salary'?'on':''}" onclick="salaryForm()">راتب</button></div>`;
+function incomeForm(){S.salary?salaryForm():dailyForm()}
+function dailyForm(){const c=S.daily;sheet(`<div class="sh-title">اليومية</div>${incomeTabs('daily')}<p style="text-align:center;color:var(--muted);font-size:13px">نسألك يومياً «هل استلمت يوميتك؟» وعند «نعم» تُضاف إلى محفظة «يومياتي»</p>
+  ${amtField('dayAmt','مبلغ اليومية (د.ع)',c?fmt(c.amount):'')}
+  <label class="field"><span>وقت الإشعار</span><input id="dayTime" type="time" value="${c?c.time:'18:00'}"></label>
+  <div class="btns"><button class="btn primary" onclick="saveDaily()">حفظ</button>${c?`<button class="btn danger" onclick="S.daily=null;save();syncDaily();closeSheet();render();toast('تم إيقاف اليومية')">إيقاف</button>`:''}</div>`)}
+function saveDaily(){const amount=num($('#dayAmt').value),time=$('#dayTime').value;
+  if(amount<=0)return toast('أدخل مبلغ اليومية');if(!time)return toast('حدد وقت الإشعار');
+  let w=S.wallets.find(w=>w.name==='يومياتي');
+  if(!w)S.wallets.push(w={id:'daily',name:'يومياتي',color:'#0EA5E9',initial:0,emoji:'💵'});
+  w.fixed=true;S.daily={amount,time,last:S.daily?S.daily.last:'',wallet:w.id};S.salary=null;
+  save();syncDaily();closeSheet();render();toast('تم حفظ اليومية ✓')}
+function syncDaily(){window.Android&&Android.setDaily&&Android.setDaily(TOKEN&&S.daily?S.daily.time:'')}
+function addDaily(day){const c=S.daily;if(!c||!wById(c.wallet))return;const id='day-'+day;
+  if(day>(c.last||''))c.last=day;
+  if(!S.tx.some(t=>t.id===id)){S.tx.push({id,type:'income',amount:c.amount,cat:'salary',wallet:c.wallet,to:null,date:`${day}T${c.time}`,note:'يومية',priority:null,exclude:false});toast('تمت إضافة اليومية ✓')}
+  save();render()}
+function skipDaily(day){S.daily.last=day;save();closeSheet()}
+/* "yes" pressed on the notification, or the question is still unanswered today */
+function askDaily(){const c=S.daily;if(!USER||!c)return;
+  const yes=window.Android&&Android.takeDaily?Android.takeDaily():'';if(yes)return addDaily(yes);
+  const [day,time]=toLocal(new Date()).split('T');
+  if(time<c.time||day<=(c.last||'')||$('#sheet').classList.contains('open'))return;
+  sheet(`<div class="detail-head"><span class="ic" style="background:#12A15022">💵</span><b style="font-size:18px">هل استلمت يوميتك؟</b><span>${fmt(c.amount)} د.ع</span></div><div class="btns"><button class="btn primary" onclick="closeSheet();addDaily('${day}')">نعم</button><button class="btn ghost" onclick="skipDaily('${day}')">لا</button></div>`)}
+function autoIncome(){if(!USER)return;addSalary();syncDaily();askDaily()}
+window.__daily=askDaily;
+function salaryForm(){const c=S.salary;sheet(`<div class="sh-title">الراتب التلقائي</div>${incomeTabs('salary')}<p style="text-align:center;color:var(--muted);font-size:13px">يُضاف شهرياً إلى محفظة «راتب» في اليوم الذي تحدده</p>
   ${amtField('salAmt','مبلغ الراتب (د.ع)',c?fmt(c.amount):'')}
   <label class="field"><span>يوم الاستلام من الشهر (1 - 31)</span><input id="salDay" inputmode="numeric" value="${c?c.day:1}" style="direction:ltr;text-align:right"></label>
   <div class="btns"><button class="btn primary" onclick="saveSalary()">حفظ</button>${c?`<button class="btn danger" onclick="S.salary=null;save();closeSheet();render();toast('تم إيقاف الراتب')">إيقاف</button>`:''}</div>`)}
@@ -821,7 +847,7 @@ function saveSalary(){const amount=num($('#salAmt').value),day=Math.floor(num($(
   if(!w)S.wallets.push(w={id:'salary',name:'راتب',color:'#12A150',initial:0,emoji:'💰'});
   w.fixed=true;const n=new Date();
   const last=S.salary?S.salary.last:ymKey(n.getFullYear(),n.getDate()>day?n.getMonth():n.getMonth()-1);
-  S.salary={amount,day,last,wallet:w.id};save();addSalary();closeSheet();render();toast('تم حفظ الراتب ✓')}
+  S.salary={amount,day,last,wallet:w.id};S.daily=null;save();syncDaily();addSalary();closeSheet();render();toast('تم حفظ الراتب ✓')}
 /* adds every salary that is due; the id is per month so two devices never add it twice */
 function addSalary(){const c=S.salary;if(!c||!wById(c.wallet))return;
   const n=new Date();let added=false;let [y,m]=c.last.split('-').map(Number); /* m is already the next month, zero-based */
