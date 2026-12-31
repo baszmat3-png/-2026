@@ -153,6 +153,10 @@ body.dark .chip.on{background:var(--brand);color:#fff}
 .wcard .wb{font-size:28px;font-weight:700;margin:16px 0 2px;position:relative;z-index:1}
 .wcard .wb small{font-size:13px;opacity:.75;margin-right:4px;font-weight:500}
 .wcard .ws{font-size:12px;opacity:.75;position:relative;z-index:1}
+.wcard .wb.off{opacity:.65}.wcard .wb.off .num{text-decoration:line-through!important}
+.wcard .wt{display:flex;justify-content:flex-end;gap:10px;position:relative;z-index:1;margin-top:10px}
+.wcard .wt span{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:18px}
+.wcard .wt span.on{background:rgba(0,0,0,.35)}
 .row-btns{display:flex;gap:10px;margin-bottom:16px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:16px;font-size:15px;font-weight:600;width:100%}
 .btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand-d));color:#fff;box-shadow:0 8px 20px rgba(15,169,104,.3)}
@@ -526,7 +530,10 @@ const wname=id=>wById(id)?.name||'—';
 function walletBal(id){const w=wById(id);let b=+w.initial||0;for(const t of S.tx){if(t.exclude)continue;
   if(t.type==='income'&&t.wallet===id)b+=t.amount;else if(t.type==='expense'&&t.wallet===id)b-=t.amount;
   else if(t.type==='transfer'){if(t.wallet===id)b-=t.amount;if(t.to===id)b+=t.amount}}return b}
-const totalBal=()=>S.wallets.reduce((s,w)=>s+walletBal(w.id),0);
+const totalBal=()=>S.wallets.reduce((s,w)=>s+(w.off?0:walletBal(w.id)),0);
+const isLocked=(...ids)=>{const l=ids.some(id=>wById(id)?.locked);if(l)toast('المحفظة مقفلة، افتح القفل أولاً');return l};
+function toggleWallet(e,id,k){e.stopPropagation();const w=wById(id);w[k]=!w[k];save();render();
+  toast(k==='off'?(w.off?'لن يُحسب رصيد المحفظة ضمن الإجمالي':'أصبح رصيد المحفظة ضمن الإجمالي'):(w.locked?'تم قفل المحفظة':'تم فتح القفل'))}
 const inMonth=(t,y,m)=>{const d=parseD(t.date);return d.getFullYear()===y&&d.getMonth()===m};
 const monthTx=(type,y,m)=>S.tx.filter(t=>t.type===type&&!t.exclude&&inMonth(t,y,m));
 const sumMonth=(type,y,m)=>sum(monthTx(type,y,m));
@@ -637,7 +644,8 @@ function walletsV(){
   ${S.wallets.length?S.wallets.map(w=>{const b=walletBal(w.id);const n=S.tx.filter(t=>t.wallet===w.id||t.to===w.id).length;
    return `<button class="wcard" style="background:linear-gradient(135deg,${w.color},${shade(w.color)})" onclick="walletActions('${w.id}')">
    <div class="wh"><span class="wi">${w.emoji||'💰'}</span><b>${esc(w.name)}</b><span style="opacity:.7">⋯</span></div>
-   <div class="wb">${N(money(b))}<small>IQD</small></div><div class="ws">الرصيد المتاح · ${n} معاملة</div></button>`}).join('')
+   <div class="wb ${w.off?'off':''}">${N(money(b))}<small>IQD</small></div><div class="ws">الرصيد المتاح · ${n} معاملة</div>
+   <div class="wt"><span role="button" aria-label="احتساب الرصيد" class="${w.off?'on':''}" onclick="toggleWallet(event,'${w.id}','off')">${w.off?'🙈':'👁️'}</span><span role="button" aria-label="القفل" class="${w.locked?'on':''}" onclick="toggleWallet(event,'${w.id}','locked')">${w.locked?'🔒':'🔓'}</span></div></button>`}).join('')
    :`<div class="empty"><div class="e">👛</div>لا توجد محافظ بعد</div>`}
   </div>`;
 }
@@ -748,6 +756,8 @@ function saveTx(){
   if(a<=0)return toast('أدخل المبلغ أولاً');
   if(D.type!=='transfer'&&!D.cat)return toast('اختر القسم');
   if(D.type==='transfer'&&(!D.to||D.wallet===D.to))return toast('اختر محفظتين مختلفتين');
+  const old=D.id&&S.tx.find(x=>x.id===D.id);
+  if(isLocked(D.wallet,D.type==='transfer'?D.to:null,old&&old.wallet,old&&old.to))return;
   const t={id:D.id||uid(),type:D.type,amount:a,cat:D.type==='transfer'?'transfer':D.cat,wallet:D.wallet,to:D.type==='transfer'?D.to:null,date:D.date||toLocal(new Date()),note:(D.note||'').trim(),priority:D.type==='expense'?D.priority:null,exclude:!!D.exclude};
   if(D.id){const i=S.tx.findIndex(x=>x.id===D.id);S.tx[i]=t}else S.tx.push(t);
   save();closeSheet();render();
@@ -770,12 +780,12 @@ function txDetail(id){const t=S.tx.find(x=>x.id===id);if(!t)return;const c=CATS[
   <div class="btns"><button class="btn primary" onclick="editTx('${t.id}')">✏️ تعديل</button><button class="btn soft" onclick="dupTx('${t.id}')">⧉ تكرار</button><button class="btn danger" onclick="confirmBox('سيتم حذف هذه المعاملة',()=>delTx('${t.id}'))">🗑️ حذف</button></div>`)}
 function editTx(id){const t=S.tx.find(x=>x.id===id);openAdd({...t,id:t.id,amount:fmt(t.amount),to:t.to||(S.wallets.find(w=>w.id!==t.wallet)||{}).id,priority:t.priority||'basic'})}
 function dupTx(id){const t=S.tx.find(x=>x.id===id);openAdd({...t,id:null,amount:fmt(t.amount),date:toLocal(new Date()),to:t.to||(S.wallets.find(w=>w.id!==t.wallet)||{}).id,priority:t.priority||'basic'})}
-function delTx(id){S.tx=S.tx.filter(t=>t.id!==id);save();render();toast('تم الحذف')}
+function delTx(id){const x=S.tx.find(t=>t.id===id);if(x&&isLocked(x.wallet,x.to))return closeSheet();S.tx=S.tx.filter(t=>t.id!==id);save();render();toast('تم الحذف')}
 
 /* ---------- wallets ---------- */
 let WD=null;
 const W_EMO=['💵','💳','🏦','💰','👛','🪙','📱','🏠','✈️','🎯'];
-function walletForm(id){const w=id?wById(id):null;WD={id,name:w?.name||'',initial:w?fmt(w.initial):'',color:w?.color||COLORS[S.wallets.length%COLORS.length],emoji:w?.emoji||'💰'};renderWF()}
+function walletForm(id){if(id&&isLocked(id))return;const w=id?wById(id):null;WD={id,name:w?.name||'',initial:w?fmt(w.initial):'',color:w?.color||COLORS[S.wallets.length%COLORS.length],emoji:w?.emoji||'💰'};renderWF()}
 function renderWF(){sheet(`<div class="sh-title">${WD.id?'تعديل المحفظة':'محفظة جديدة'}</div>
   <div class="wcard" style="background:linear-gradient(135deg,${WD.color},${shade(WD.color)})"><div class="wh"><span class="wi">${WD.emoji}</span><b>${esc(WD.name)||'اسم المحفظة'}</b></div><div class="wb">${N(WD.initial||'0')}<small>IQD</small></div><div class="ws">معاينة</div></div>
   <label class="field"><span>اسم المحفظة</span><input id="wn" value="${esc(WD.name)}" oninput="WD.name=this.value" placeholder="مثال: البنك"></label>
@@ -796,7 +806,7 @@ function walletActions(id){const w=wById(id);const b=walletBal(id);
    ${li('✏️','تعديل',`walletForm('${id}')`)}
    ${li('🗑️','حذف المحفظة',`confirmBox('سيتم حذف المحفظة وكل معاملاتها',()=>delWallet('${id}'))`,'color:var(--red)')}
   </div>`)}
-function delWallet(id){S.wallets=S.wallets.filter(w=>w.id!==id);S.tx=S.tx.filter(t=>t.wallet!==id&&t.to!==id);if(walletFilter===id)walletFilter=null;save();render();toast('تم حذف المحفظة')}
+function delWallet(id){if(isLocked(id,...S.tx.filter(t=>t.wallet===id||t.to===id).flatMap(t=>[t.wallet,t.to])))return closeSheet();S.wallets=S.wallets.filter(w=>w.id!==id);S.tx=S.tx.filter(t=>t.wallet!==id&&t.to!==id);if(walletFilter===id)walletFilter=null;save();render();toast('تم حذف المحفظة')}
 
 /* ---------- budget / cats ---------- */
 function budgetForm(){sheet(`<div class="sh-title">الميزانية الشهرية</div><p style="text-align:center;color:var(--muted);font-size:13px">حدد الحد الأعلى لمصروفك الشهري وسننبهك عند الاقتراب منه</p>
