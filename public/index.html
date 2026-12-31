@@ -403,6 +403,7 @@ function syncIcon(){return{ok:'☁️',pending:'⏳',sync:'🔄',err:'⚠️'}[s
 function scheduleSync(){clearTimeout(syncTimer);setSync('pending');syncTimer=setTimeout(pushData,700)}
 function mergeState(server,local){const out={...normState(server),...local};
   for(const k of ['wallets','tx','debts','goals','repeats']){const m=new Map();(server&&server[k]||[]).forEach(x=>m.set(x.id,x));(local[k]||[]).forEach(x=>m.set(x.id,x));out[k]=[...m.values()]}
+  const order=(local.wallets||[]).map(w=>w.id),pos=w=>(order.indexOf(w.id)+1)||1e9;out.wallets.sort((a,b)=>pos(a)-pos(b));
   return out}
 async function pushData(tries=0){
   if(!TOKEN||!USER)return; if(!dirty){setSync('ok');return}
@@ -542,7 +543,7 @@ const money=v=>S.hide?'••••••':fmt(v);
 /* ---------- state ---------- */
 const NOW=new Date();
 let view='home',cur={y:NOW.getFullYear(),m:NOW.getMonth()},filt='all',walletFilter=null,q='',statType='expense',debtTab='owed';
-function go(v){view=v;render();$('#main').scrollTop=0}
+function go(v){if(v!=='wallet')walletFilter=null;view=v;render();$('#main').scrollTop=0}
 function shiftMonth(n){let m=cur.m+n,y=cur.y;if(m<0){m=11;y--}if(m>11){m=0;y++}cur={y,m};render()}
 const monthNav=()=>`<div class="mnav"><button onclick="shiftMonth(-1)">›</button><span>${MONTHS[cur.m]} ${cur.y}</span><button onclick="shiftMonth(1)">‹</button></div>`;
 
@@ -637,15 +638,27 @@ function statsV(){
   </div>`;
 }
 
+/* one wallet on its own screen: all its transactions, every month */
+let wq='';
+function openWallet(id){walletFilter=id;wq='';closeSheet();go('wallet')}
+function walletTx(){return S.tx.filter(t=>(t.wallet===walletFilter||t.to===walletFilter)&&(!wq||(t.note+' '+(CATS[t.cat]?.n||'')).includes(wq)))}
+function walletV(){const w=wById(walletFilter);if(!w){view='wallets';return walletsV()}
+  return `<div class="fade"><div class="top"><button class="icon-btn" onclick="go('wallets')" aria-label="رجوع">→</button><h1>${w.emoji||'💰'} ${esc(w.name)}</h1><button class="icon-btn" onclick="walletActions('${w.id}')" aria-label="خيارات">⋯</button></div>
+  <div class="wtotal"><span>رصيد المحفظة</span><b>${N(money(walletBal(w.id)))} <small style="font-size:14px;color:var(--muted)">د.ع</small></b></div>
+  <div class="search">🔍<input placeholder="بحث في الملاحظات والأقسام" value="${esc(wq)}" oninput="wq=this.value.trim();$('#txList').innerHTML=groupsHTML(walletTx())"></div>
+  <div id="txList">${groupsHTML(walletTx())}</div></div>`}
+function moveWallet(e,id,step){e.stopPropagation();const i=S.wallets.findIndex(w=>w.id===id),j=i+step;if(j<0||j>=S.wallets.length)return;
+  [S.wallets[i],S.wallets[j]]=[S.wallets[j],S.wallets[i]];save();render()}
+
 function walletsV(){
   return `<div class="fade"><div class="top"><h1>المحافظ</h1><button class="icon-btn" onclick="walletForm()">＋</button></div>
   <div class="wtotal"><span>إجمالي الرصيد</span><b>${N(money(totalBal()))} <small style="font-size:14px;color:var(--muted)">د.ع</small></b></div>
   <div class="row-btns"><button class="btn soft" onclick="openAdd({type:'transfer'})">🔁 تحويل بين المحافظ</button><button class="btn soft" onclick="walletForm()">＋ محفظة جديدة</button></div>
   ${S.wallets.length?S.wallets.map(w=>{const b=walletBal(w.id);const n=S.tx.filter(t=>t.wallet===w.id||t.to===w.id).length;
-   return `<button class="wcard" style="background:linear-gradient(135deg,${w.color},${shade(w.color)})" onclick="walletActions('${w.id}')">
-   <div class="wh"><span class="wi">${w.emoji||'💰'}</span><b>${esc(w.name)}</b><span style="opacity:.7">⋯</span></div>
+   return `<button class="wcard" style="background:linear-gradient(135deg,${w.color},${shade(w.color)})" onclick="openWallet('${w.id}')">
+   <div class="wh"><span class="wi">${w.emoji||'💰'}</span><b>${esc(w.name)}</b><span role="button" aria-label="خيارات" style="padding:4px 10px" onclick="event.stopPropagation();walletActions('${w.id}')">⋯</span></div>
    <div class="wb ${w.off?'off':''}">${N(money(b))}<small>IQD</small></div><div class="ws">الرصيد المتاح · ${n} معاملة</div>
-   <div class="wt"><span role="button" aria-label="احتساب الرصيد" class="${w.off?'on':''}" onclick="toggleWallet(event,'${w.id}','off')">${w.off?'🙈':'👁️'}</span><span role="button" aria-label="القفل" class="${w.locked?'on':''}" onclick="toggleWallet(event,'${w.id}','locked')">${w.locked?'🔒':'🔓'}</span></div></button>`}).join('')
+   <div class="wt"><span role="button" aria-label="تحريك للأعلى" onclick="moveWallet(event,'${w.id}',-1)">▲</span><span role="button" aria-label="تحريك للأسفل" style="margin-inline-end:auto" onclick="moveWallet(event,'${w.id}',1)">▼</span><span role="button" aria-label="احتساب الرصيد" class="${w.off?'on':''}" onclick="toggleWallet(event,'${w.id}','off')">${w.off?'🙈':'👁️'}</span><span role="button" aria-label="القفل" class="${w.locked?'on':''}" onclick="toggleWallet(event,'${w.id}','locked')">${w.locked?'🔒':'🔓'}</span></div></button>`}).join('')
    :`<div class="empty"><div class="e">👛</div>لا توجد محافظ بعد</div>`}
   </div>`;
 }
@@ -712,9 +725,9 @@ function goalsV(){
 
 function render(){
   document.body.classList.toggle('dark',!!S.dark);
-  const v={home:homeV,stats:statsV,wallets:walletsV,more:moreV,debts:debtsV,goals:goalsV}[view];
+  const v={home:homeV,stats:statsV,wallets:walletsV,more:moreV,debts:debtsV,goals:goalsV,wallet:walletV}[view];
   $('#main').innerHTML=v();
-  document.querySelectorAll('.nav-it').forEach(b=>b.classList.toggle('on',b.dataset.v===view||(b.dataset.v==='more'&&(view==='debts'||view==='goals'))));
+  document.querySelectorAll('.nav-it').forEach(b=>b.classList.toggle('on',b.dataset.v===view||(b.dataset.v==='wallets'&&view==='wallet')||(b.dataset.v==='more'&&(view==='debts'||view==='goals'))));
 }
 
 /* ---------- sheet & helpers ---------- */
@@ -833,7 +846,7 @@ function walletActions(id){const w=wById(id);const b=walletBal(id);
    ${li('➖','إضافة مصروف',`closeSheet();openAdd({type:'expense',wallet:'${id}'})`)}
    ${li('➕','إضافة دخل',`closeSheet();openAdd({type:'income',wallet:'${id}'})`)}
    ${li('🔁','تحويل رصيد',`closeSheet();openAdd({type:'transfer',wallet:'${id}'})`)}
-   ${li('📄','عرض المعاملات',`closeSheet();walletFilter='${id}';filt='all';go('home')`)}
+   ${li('📄','عرض المعاملات',`openWallet('${id}')`)}
    ${li('✏️','تعديل',`walletForm('${id}')`)}
    ${li('🗑️','حذف المحفظة',`confirmBox('سيتم حذف المحفظة وكل معاملاتها',()=>delWallet('${id}'))`,'color:var(--red)')}
   </div>`)}
@@ -1052,7 +1065,7 @@ function buildPrintReport(R){
 window.__back=function(){
   if($('#sheet').classList.contains('open')){closeSheet();return true}
   if($('#auth').classList.contains('show')||$('#lock').classList.contains('show'))return false;
-  if(view!=='home'){go(view==='debts'||view==='goals'?'more':'home');return true}
+  if(view!=='home'){go(view==='wallet'?'wallets':view==='debts'||view==='goals'?'more':'home');return true}
   return false;
 };
 
