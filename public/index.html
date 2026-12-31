@@ -842,17 +842,18 @@ function delWallet(id){if(wById(id)?.fixed){closeSheet();return toast('هذه م
 /* ---------- salary ---------- */
 const incomeTabs=k=>`<div class="seg" style="margin-bottom:14px"><button class="${k==='daily'?'on':''}" onclick="dailyForm()">يومية</button><button class="${k==='salary'?'on':''}" onclick="salaryForm()">راتب</button></div>`;
 function incomeForm(){S.salary?salaryForm():dailyForm()}
-function dailyForm(){const c=S.daily;sheet(`<div class="sh-title">اليومية</div>${incomeTabs('daily')}<p style="text-align:center;color:var(--muted);font-size:13px">نسألك يومياً «هل استلمت يوميتك؟» وعند «نعم» تُضاف إلى محفظة «يومياتي»</p>
+function dailyForm(){const c=S.daily;sheet(`<div class="sh-title">اليومية</div>${incomeTabs('daily')}<p style="text-align:center;color:var(--muted);font-size:13px">تُسجَّل كل يوم في محفظة «يومياتي»</p>
   ${amtField('dayAmt','مبلغ اليومية (د.ع)',c?fmt(c.amount):'')}
-  <label class="field"><span>وقت الإشعار</span><input id="dayTime" type="time" value="${c?c.time:'18:00'}"></label>
+  <label class="field"><span>الوقت</span><input id="dayTime" type="time" value="${c?c.time:'18:00'}"></label>
+  <div class="trow" onclick="this.querySelector('.sw').classList.toggle('on')"><div class="mid"><b>تنبيهي</b><span>مفعّل: نسألك «هل استلمت يوميتك؟». غير مفعّل: تُضاف تلقائياً حتى توقفها</span></div><span id="dayNotify" class="sw ${!c||c.notify!==false?'on':''}"></span></div>
   <div class="btns"><button class="btn primary" onclick="saveDaily()">حفظ</button>${c?`<button class="btn danger" onclick="S.daily=null;save();syncDaily();closeSheet();render();toast('تم إيقاف اليومية')">إيقاف</button>`:''}</div>`)}
 function saveDaily(){const amount=num($('#dayAmt').value),time=$('#dayTime').value;
   if(amount<=0)return toast('أدخل مبلغ اليومية');if(!time)return toast('حدد وقت الإشعار');
   let w=S.wallets.find(w=>w.name==='يومياتي');
   if(!w)S.wallets.push(w={id:'daily',name:'يومياتي',color:'#0EA5E9',initial:0,emoji:'💵'});
-  w.fixed=true;S.daily={amount,time,last:S.daily?S.daily.last:'',wallet:w.id};S.salary=null;
-  save();syncDaily();closeSheet();render();toast('تم حفظ اليومية ✓')}
-function syncDaily(){window.Android&&Android.setDaily&&Android.setDaily(TOKEN&&S.daily?S.daily.time:'')}
+  w.fixed=true;S.daily={amount,time,notify:$('#dayNotify').classList.contains('on'),from:toLocal(new Date()).split('T')[0],last:S.daily?S.daily.last:'',wallet:w.id};S.salary=null;
+  save();syncDaily();closeSheet();render();toast('تم حفظ اليومية ✓');askDaily()}
+function syncDaily(){window.Android&&Android.setDaily&&Android.setDaily(TOKEN&&S.daily&&S.daily.notify!==false?S.daily.time:'')}
 function addDaily(day){const c=S.daily;if(!c||!wById(c.wallet))return;const id='day-'+day;
   if(day>(c.last||''))c.last=day;
   if(!S.tx.some(t=>t.id===id)){S.tx.push({id,type:'income',amount:c.amount,cat:'salary',wallet:c.wallet,to:null,date:`${day}T${c.time}`,note:'يومية',priority:null,exclude:false});toast('تمت إضافة اليومية ✓')}
@@ -860,12 +861,20 @@ function addDaily(day){const c=S.daily;if(!c||!wById(c.wallet))return;const id='
 function skipDaily(day){S.daily.last=day;save();closeSheet()}
 /* "yes" pressed on the notification, or the question is still unanswered today */
 function askDaily(){const c=S.daily;if(!USER||!c)return;
+  if(c.notify===false)return autoDaily();
   const yes=window.Android&&Android.takeDaily?Android.takeDaily():'';if(yes)return addDaily(yes);
   const [day,time]=toLocal(new Date()).split('T');
   if(time<c.time||day<=(c.last||'')||$('#sheet').classList.contains('open'))return;
   sheet(`<div class="detail-head"><span class="ic" style="background:#12A15022">💵</span><b style="font-size:18px">هل استلمت يوميتك؟</b><span>${fmt(c.amount)} د.ع</span></div><div class="btns"><button class="btn primary" onclick="closeSheet();addDaily('${day}')">نعم</button><button class="btn ghost" onclick="skipDaily('${day}')">لا</button></div>`)}
 function autoIncome(){if(!USER)return;addRepeats();syncReminders();addSalary();syncDaily();askDaily()}
 window.__daily=askDaily;
+/* reminder off: add every due day since it was saved, without asking */
+function autoDaily(){const c=S.daily;if(!wById(c.wallet))return;const [today,time]=toLocal(new Date()).split('T');let added=0;
+  const d=parseD((c.last||'')>=c.from?c.last:c.from);if((c.last||'')>=c.from)d.setDate(d.getDate()+1);
+  for(;added<400;d.setDate(d.getDate()+1)){const day=toLocal(d).split('T')[0];if(day>today||(day===today&&time<c.time))break;
+    const id='day-'+day;c.last=day;added++;
+    if(!S.tx.some(t=>t.id===id))S.tx.push({id,type:'income',amount:c.amount,cat:'salary',wallet:c.wallet,to:null,date:`${day}T${c.time}`,note:'يومية',priority:null,exclude:false})}
+  if(added){save();render();toast('تمت إضافة اليومية ✓')}}
 function salaryForm(){const c=S.salary;sheet(`<div class="sh-title">الراتب التلقائي</div>${incomeTabs('salary')}<p style="text-align:center;color:var(--muted);font-size:13px">يُضاف شهرياً إلى محفظة «راتب» في اليوم الذي تحدده</p>
   ${amtField('salAmt','مبلغ الراتب (د.ع)',c?fmt(c.amount):'')}
   <label class="field"><span>يوم الاستلام من الشهر (1 - 31)</span><input id="salDay" inputmode="numeric" value="${c?c.day:1}" style="direction:ltr;text-align:right"></label>
