@@ -402,7 +402,7 @@ function setSync(s){syncState=s;const b=$('#syncBtn');if(b)b.innerHTML=syncIcon(
 function syncIcon(){return{ok:'☁️',pending:'⏳',sync:'🔄',err:'⚠️'}[syncState]||'☁️'}
 function scheduleSync(){clearTimeout(syncTimer);setSync('pending');syncTimer=setTimeout(pushData,700)}
 function mergeState(server,local){const out={...normState(server),...local};
-  for(const k of ['wallets','tx','debts','goals']){const m=new Map();(server&&server[k]||[]).forEach(x=>m.set(x.id,x));(local[k]||[]).forEach(x=>m.set(x.id,x));out[k]=[...m.values()]}
+  for(const k of ['wallets','tx','debts','goals','repeats']){const m=new Map();(server&&server[k]||[]).forEach(x=>m.set(x.id,x));(local[k]||[]).forEach(x=>m.set(x.id,x));out[k]=[...m.values()]}
   return out}
 async function pushData(tries=0){
   if(!TOKEN||!USER)return; if(!dirty){setSync('ok');return}
@@ -439,7 +439,7 @@ async function boot(){
 function startApp(){$('#auth').classList.remove('show');view='home';render();autoIncome();if(S.pin)showLock('unlock')}
 function logout(expired){
   clearTimeout(syncTimer);if(USER)ls.del(cacheKey());ls.del(TK);ls.del(UK);
-  TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();closeSheet();$('#lock').classList.remove('show');
+  TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();syncReminders();closeSheet();$('#lock').classList.remove('show');
   showAuth(expired?'انتهت الجلسة، سجّل الدخول مجدداً':'');
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&USER){if(dirty)pushData();else pullData();autoIncome()}});
@@ -659,6 +659,7 @@ function moreV(){
   <div class="group-t">الأدوات المالية</div>
   <div class="list">
     ${li('🎯','#0FA968','الميزانية الشهرية',S.budget?`${fmt(S.budget)} د.ع`:'غير محددة','budgetForm()')}
+    ${li('🔁','#3B5BDB','المعاملات المتكررة',`${(S.repeats||[]).length} متكررة`,'repeatsSheet()')}
     ${li('🤝','#E5484D','الديون والأقساط',`لك ${fmt(owed)} · عليك ${fmt(owe)}`,"go('debts')")}
     ${li('🏆','#F59E0B','الأهداف المالية',`${S.goals.length} هدف`,"go('goals')")}
     ${li('🗂️','#6366F1','الأقسام',`${EXP.length} للمصروف · ${INC.length} للدخل`,'catsSheet()')}
@@ -732,7 +733,7 @@ function wipe(){S={...emptyState(),dark:S.dark};save();go('home');toast('تم ح
 let D=null;
 function openAdd(pre={}){
   if(!S.wallets.length){toast('أضف محفظة أولاً');return walletForm()}
-  D={id:null,type:'expense',amount:'',cat:null,wallet:walletFilter||S.wallets[0].id,to:(S.wallets[1]||S.wallets[0]).id,date:toLocal(new Date()),note:'',priority:'basic',exclude:false,...pre};
+  D={id:null,type:'expense',amount:'',cat:null,wallet:walletFilter||S.wallets[0].id,to:(S.wallets[1]||S.wallets[0]).id,date:toLocal(new Date()),note:'',priority:'basic',exclude:false,repeat:false,freq:'m',count:'',remind:false,...pre};
   if(D.type==='transfer'&&D.to===D.wallet)D.to=(S.wallets.find(w=>w.id!==D.wallet)||{}).id;
   sheet(addHTML());setTimeout(()=>{const a=$('#amt');if(a&&!D.id)a.focus()},350);
 }
@@ -750,6 +751,7 @@ function addHTML(){
   <label class="field"><span>الملاحظات</span><input value="${esc(D.note)}" oninput="D.note=this.value" placeholder="مثال: غداء مع العائلة"></label>
   ${D.type==='expense'?`<div class="lbl">الأولوية</div><div class="pr">${Object.keys(PRIO).map(k=>`<button class="${D.priority===k?'on':''}" onclick="setD('priority','${k}')"><em>${PRIO[k].e}</em>${PRIO[k].n}</button>`).join('')}</div>`:''}
   <div class="trow" onclick="setD('exclude',${!D.exclude})"><div class="mid"><b>عدم التأثير على الرصيد</b><span>تُسجَّل للتوثيق فقط ولا تُحسب في الرصيد والإحصائيات</span></div><span class="sw ${D.exclude?'on':''}"></span></div>
+  ${D.id?'':repeatHTML()}
   <div class="btns"><button class="btn primary" onclick="saveTx()">${D.id?'حفظ التعديل':'إضافة المعاملة'}</button></div>`;
 }
 function saveTx(){
@@ -761,11 +763,39 @@ function saveTx(){
   if(isLocked(D.wallet,D.type==='transfer'?D.to:null,old&&old.wallet,old&&old.to))return;
   const t={id:D.id||uid(),type:D.type,amount:a,cat:D.type==='transfer'?'transfer':D.cat,wallet:D.wallet,to:D.type==='transfer'?D.to:null,date:D.date||toLocal(new Date()),note:(D.note||'').trim(),priority:D.type==='expense'?D.priority:null,exclude:!!D.exclude};
   if(D.id){const i=S.tx.findIndex(x=>x.id===D.id);S.tx[i]=t}else S.tx.push(t);
-  save();closeSheet();render();
+  if(!D.id&&D.repeat){const {id,...tpl}=t;(S.repeats=S.repeats||[]).push({id:uid(),tpl,freq:D.freq,count:Math.floor(num(D.count))||0,remind:D.remind,done:0})}
+  save();closeSheet();render();autoIncome();
   let msg=D.id?'تم حفظ التعديل ✓':'تمت إضافة المعاملة ✓';
   if(t.type==='expense'&&S.budget>0){const n=new Date();const sp=sumMonth('expense',n.getFullYear(),n.getMonth());if(sp>S.budget)msg='⚠️ تجاوزت ميزانية الشهر';else if(sp>S.budget*.8)msg='⚠️ وصلت 80% من الميزانية'}
   toast(msg);
 }
+/* ---------- repeating transactions ---------- */
+const FREQ={d:['يومياً',1,0],w:['أسبوعياً',7,0],m:['شهرياً',0,1],q:['ربع سنوي',0,3],h:['نصف سنوي',0,6],y:['سنوياً',0,12]};
+/* date of the n-th repetition after the first transaction; month ends are clamped */
+function occurrence(r,n){const s=parseD(r.tpl.date),[,days,months]=FREQ[r.freq];
+  if(days)return new Date(s.getFullYear(),s.getMonth(),s.getDate()+days*n,s.getHours(),s.getMinutes());
+  const last=new Date(s.getFullYear(),s.getMonth()+months*n+1,0).getDate();
+  return new Date(s.getFullYear(),s.getMonth()+months*n,Math.min(s.getDate(),last),s.getHours(),s.getMinutes())}
+function repeatHTML(){return `<div class="trow" onclick="setD('repeat',${!D.repeat})"><div class="mid"><b>تكرار المعاملة</b><span>تُضاف تلقائياً في موعدها</span></div><span class="sw ${D.repeat?'on':''}"></span></div>
+  ${D.repeat?`<div class="wchips">${Object.keys(FREQ).map(k=>`<button class="wchip ${D.freq===k?'on':''}" onclick="setD('freq','${k}')">${FREQ[k][0]}</button>`).join('')}</div>
+  <label class="field"><span>عدد مرات التكرار (فارغ = دائماً)</span><input inputmode="numeric" value="${D.count}" oninput="D.count=this.value" placeholder="دائماً"></label>
+  <div class="trow" onclick="setD('remind',${!D.remind})"><div class="mid"><b>تذكير</b><span>إشعار على الهاتف في موعد التكرار</span></div><span class="sw ${D.remind?'on':''}"></span></div>`:''}`}
+function addRepeats(){let added=0;const now=new Date();
+  for(const r of S.repeats||[]){const t=r.tpl,ws=[t.wallet,t.to].filter(Boolean);
+    if(!ws.every(id=>wById(id)&&!wById(id).locked))continue; /* locked: waits until unlocked */
+    while((!r.count||r.done<r.count)&&added<500){const due=occurrence(r,r.done+1);if(due>now)break;
+      const id=`rep-${r.id}-${++r.done}`;added++;if(!S.tx.some(x=>x.id===id))S.tx.push({...t,id,date:toLocal(due)})}}
+  if(added){save();render();toast('أُضيفت معاملات متكررة ✓')}}
+function syncReminders(){if(!window.Android||!Android.setReminders)return;const list=[],now=Date.now();
+  if(TOKEN)for(const r of S.repeats||[]){if(!r.remind)continue;const t=r.tpl;
+    const text=`${t.note||(CATS[t.cat]||{}).n||'تحويل'} · ${fmt(t.amount)} د.ع`;
+    for(let n=r.done+1,k=0;k<30&&(!r.count||n<=r.count);n++){const at=occurrence(r,n).getTime();if(at>now){list.push({at,text});k++}}}
+  Android.setReminders(JSON.stringify(list))}
+function repeatsSheet(){const l=S.repeats||[];sheet(`<div class="sh-title">المعاملات المتكررة</div>
+  ${l.length?`<div class="list">${l.map(r=>{const t=r.tpl;return `<button class="li" onclick="confirmBox('سيتوقف تكرار هذه المعاملة',()=>stopRepeat('${r.id}'))"><div class="mid"><b>${esc(t.note||(CATS[t.cat]||{}).n||'تحويل')} · ${fmt(t.amount)}</b><span>${FREQ[r.freq][0]} · ${r.count?`${r.done} من ${r.count}`:'دائماً'}${r.remind?' · 🔔':''}</span></div><span style="color:var(--red)">إيقاف</span></button>`}).join('')}</div>`
+   :`<p style="text-align:center;color:var(--muted);font-size:13px">لا توجد. فعّل «تكرار المعاملة» عند إضافة معاملة.</p>`}`)}
+function stopRepeat(id){S.repeats=S.repeats.filter(r=>r.id!==id);save();syncReminders();render();toast('تم إيقاف التكرار')}
+
 function txDetail(id){const t=S.tx.find(x=>x.id===id);if(!t)return;const c=CATS[t.cat]||CATS.other;const d=parseD(t.date);
   const col=t.type==='income'?'pos':t.type==='expense'?'neg':'';
   sheet(`<div class="detail-head">${ic(c)}<b class="${col}">${N(fmt(t.amount))}</b><span>${c.n} · د.ع</span></div>
@@ -834,7 +864,7 @@ function askDaily(){const c=S.daily;if(!USER||!c)return;
   const [day,time]=toLocal(new Date()).split('T');
   if(time<c.time||day<=(c.last||'')||$('#sheet').classList.contains('open'))return;
   sheet(`<div class="detail-head"><span class="ic" style="background:#12A15022">💵</span><b style="font-size:18px">هل استلمت يوميتك؟</b><span>${fmt(c.amount)} د.ع</span></div><div class="btns"><button class="btn primary" onclick="closeSheet();addDaily('${day}')">نعم</button><button class="btn ghost" onclick="skipDaily('${day}')">لا</button></div>`)}
-function autoIncome(){if(!USER)return;addSalary();syncDaily();askDaily()}
+function autoIncome(){if(!USER)return;addRepeats();syncReminders();addSalary();syncDaily();askDaily()}
 window.__daily=askDaily;
 function salaryForm(){const c=S.salary;sheet(`<div class="sh-title">الراتب التلقائي</div>${incomeTabs('salary')}<p style="text-align:center;color:var(--muted);font-size:13px">يُضاف شهرياً إلى محفظة «راتب» في اليوم الذي تحدده</p>
   ${amtField('salAmt','مبلغ الراتب (د.ع)',c?fmt(c.amount):'')}
