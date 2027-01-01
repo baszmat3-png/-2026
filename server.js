@@ -46,6 +46,11 @@ function fileStore() {
     async userByIdent(identifier) { return db.users.find(u => u.identifier === identifier) || null; },
     async userById(id) { return db.users.find(u => u.id === id) || null; },
     async updateName(id, name) { const u = db.users.find(x => x.id === id); u.name = name; persist(); return u; },
+    async userByEmail(email) { return db.users.find(u => u.email === email) || null; },
+    async setEmail(id, email) {
+      if (db.users.find(u => u.email === email && u.id !== id)) throw dupError();
+      const u = db.users.find(x => x.id === id); u.email = email; persist(); return u;
+    },
     async setPassword(id, hash) { const u = db.users.find(x => x.id === id); u.pass_hash = hash; u.tv++; persist(); return u; },
     async deleteUser(id) { db.users = db.users.filter(u => u.id !== id); delete db.data[id]; persist(); },
     async getData(id) { return db.data[id] || null; },
@@ -83,7 +88,8 @@ function pgStore() {
           data        JSONB NOT NULL,
           rev         INTEGER NOT NULL DEFAULT 1,
           updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-        );`);
+        );
+        ALTER TABLE mx_users ADD COLUMN IF NOT EXISTS email TEXT UNIQUE;`);
     },
     async createUser(name, identifier, hash) {
       try {
@@ -94,6 +100,11 @@ function pgStore() {
     async userByIdent(identifier) { return (await q('SELECT * FROM mx_users WHERE identifier=$1', [identifier])).rows[0] || null; },
     async userById(id) { return (await q('SELECT * FROM mx_users WHERE id=$1', [id])).rows[0] || null; },
     async updateName(id, name) { return (await q('UPDATE mx_users SET name=$2 WHERE id=$1 RETURNING *', [id, name])).rows[0]; },
+    async userByEmail(email) { return (await q('SELECT * FROM mx_users WHERE email=$1', [email])).rows[0] || null; },
+    async setEmail(id, email) {
+      try { return (await q('UPDATE mx_users SET email=$2 WHERE id=$1 RETURNING *', [id, email])).rows[0]; }
+      catch (e) { if (e.code === '23505') throw dupError(); throw e; }
+    },
     async setPassword(id, hash) { return (await q('UPDATE mx_users SET pass_hash=$2, tv=tv+1 WHERE id=$1 RETURNING *', [id, hash])).rows[0]; },
     async deleteUser(id) { await q('DELETE FROM mx_users WHERE id=$1', [id]); },
     async getData(id) { return (await q('SELECT data, rev, updated_at FROM mx_user_data WHERE user_id=$1', [id])).rows[0] || null; },
@@ -175,7 +186,22 @@ function normalizeIdentifier(raw) {
   s = s.toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 120 ? s : null;
 }
-const publicUser = u => ({ id: u.id, name: u.name, identifier: u.identifier, created_at: u.created_at });
+const publicUser = u => ({ id: u.id, name: u.name, identifier: u.identifier, email: u.email || null, created_at: u.created_at });
+
+/* Google sign-in: returns the verified e-mail of an ID token issued for this app, or null */
+const GOOGLE_CLIENT_ID = '296328567946-dhgifofvvscf0ncshsv2o8ur93ne08sj.apps.googleusercontent.com';
+async function googleEmail(idToken) {
+  try {
+    const [head, body, sig] = String(idToken || '').split('.');
+    const json = s => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
+    const { keys } = await (await fetch('https://www.googleapis.com/oauth2/v3/certs')).json();
+    const jwk = keys.find(k => k.kid === json(head).kid);
+    if (!jwk || !crypto.verify('RSA-SHA256', Buffer.from(head + '.' + body), crypto.createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(sig, 'base64url'))) return null;
+    const p = json(body);
+    const ok = p.aud === GOOGLE_CLIENT_ID && ['accounts.google.com', 'https://accounts.google.com'].includes(p.iss) && p.exp > Date.now() / 1000 && p.email_verified === true;
+    return ok ? String(p.email).toLowerCase() : null;
+  } catch (_) { return null; }
+}
 
 /* simple in-memory rate limiter for auth endpoints */
 const hits = new Map();
@@ -257,6 +283,15 @@ async function api(req, res, url) {
     return send(res, 200, { token: signToken(u), user: publicUser(u) });
   }
 
+  if (route === 'POST /api/auth/google') {
+    if (rateLimited('auth:' + clientIp(req))) return send(res, 429, { error: 'محاولات كثيرة، حاول بعد قليل' });
+    const email = await googleEmail((await readBody(req)).idToken);
+    if (!email) return send(res, 400, { error: 'تعذر التحقق من حساب Google' });
+    const u = await store.userByEmail(email);
+    if (!u) return send(res, 404, { error: 'هذا البريد غير مربوط بحساب. ادخل برقمك ثم اربطه من معلومات الحساب' });
+    return send(res, 200, { token: signToken(u), user: publicUser(u) });
+  }
+
   // everything below requires a valid token
   const user = await authUser(req);
   if (!user) return send(res, 401, { error: 'يرجى تسجيل الدخول' });
@@ -278,6 +313,16 @@ async function api(req, res, url) {
     if (next.length < 6) return send(res, 400, { error: 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل' });
     const u = await store.setPassword(user.id, await hashPassword(next));
     return send(res, 200, { token: signToken(u), user: publicUser(u) });
+  }
+
+  if (route === 'POST /api/me/google') {
+    const email = await googleEmail((await readBody(req)).idToken);
+    if (!email) return send(res, 400, { error: 'تعذر التحقق من حساب Google' });
+    try { return send(res, 200, { user: publicUser(await store.setEmail(user.id, email)) }); }
+    catch (e) {
+      if (e.code === 'DUP') return send(res, 409, { error: 'هذا البريد مربوط بحساب آخر' });
+      throw e;
+    }
   }
 
   if (route === 'DELETE /api/me') {

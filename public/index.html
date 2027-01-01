@@ -469,6 +469,7 @@ function renderAuth(msg){
     ${reg?`<label class="field"><span>تأكيد كلمة المرور</span><input id="aPass2" type="password" autocomplete="new-password" required></label>`:''}
     <div class="auth-err" id="aErr">${esc(msg||'')}</div>
     <button class="btn primary" id="aBtn" type="submit">${reg?'إنشاء الحساب':'دخول'}</button>
+    ${!reg&&window.Android&&Android.googleSignIn?'<button class="btn soft" type="button" onclick="Android.googleSignIn()" style="margin-top:10px">الدخول بـ Google</button>':''}
   </form>
   <p class="auth-note">${reg?'لديك حساب؟ <a onclick="authMode=\'login\';renderAuth()">سجّل الدخول</a>':'ليس لديك حساب؟ <a onclick="authMode=\'register\';renderAuth()">أنشئ حساباً مجاناً</a>'}</p>`;
 }
@@ -484,10 +485,22 @@ async function doAuth(){
   finally{btn.disabled=false;btn.textContent=reg?'إنشاء الحساب':'دخول'}
 }
 
+/* called by the Android app after the user picks a Google account */
+window.__google=async(idToken,error)=>{
+  if(!idToken){if(error)toast('تعذر الدخول بـ Google (رمز '+error+')');return}
+  try{
+    if(USER){USER=(await api('POST','/api/me/google',{idToken})).user;ls.set(UK,JSON.stringify(USER));closeSheet();toast('تم ربط '+USER.email+' ✓');return}
+    const r=await api('POST','/api/auth/google',{idToken});
+    TOKEN=r.token;USER=r.user;ls.set(TK,TOKEN);ls.set(UK,JSON.stringify(USER));
+    REV=0;dirty=false;S=emptyState();await boot();toast(`مرحباً بعودتك ${USER.name} 👋`)
+  }catch(e){toast(e.message)}
+};
+
 /* ---------- account ---------- */
 function accountSheet(){sheet(`<div class="detail-head"><span class="av" style="margin:0 auto 10px;width:64px;height:64px;font-size:26px;background:linear-gradient(135deg,#16C47F,#0B8A5A)">${esc((USER.name||'?').trim()[0])}</span><b style="font-size:20px">${esc(USER.name)}</b><span class="num">${esc(USER.identifier)}</span></div>
   <label class="field"><span>الاسم</span><input id="accName" value="${esc(USER.name)}"></label>
   <div class="btns"><button class="btn primary" onclick="saveName()">حفظ الاسم</button></div>
+  ${window.Android&&Android.googleSignIn?`<div class="lbl">Gmail للمزامنة: ${esc(USER.email||'غير مربوط')}</div><div class="btns"><button class="btn soft" onclick="Android.googleSignIn()">${USER.email?'تغيير البريد':'ربط Gmail'}</button></div>`:''}
   <div class="lbl">تغيير كلمة المرور</div>
   <label class="field"><span>كلمة المرور الحالية</span><input id="pwCur" type="password" autocomplete="current-password"></label>
   <label class="field"><span>كلمة المرور الجديدة</span><input id="pwNew" type="password" autocomplete="new-password"></label>

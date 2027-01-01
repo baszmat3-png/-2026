@@ -30,6 +30,13 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -38,6 +45,9 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final int FILE_REQ = 1001;
     private static final int SAVE_REQ = 1002;
+    private static final int GOOGLE_REQ = 1003;
+    // the "Web application" OAuth client: the server accepts ID tokens issued for it
+    private static final String GOOGLE_CLIENT_ID = "296328567946-dhgifofvvscf0ncshsv2o8ur93ne08sj.apps.googleusercontent.com";
     private byte[] pendingFile;
     private String dailyYes = "";
     private WebView web;
@@ -179,6 +189,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Shows the account picker, then calls window.__google(idToken, errorCode) */
+        @JavascriptInterface
+        public void googleSignIn() {
+            runOnUiThread(() -> {
+                GoogleSignInClient client = GoogleSignIn.getClient(MainActivity.this, new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                        .requestIdToken(GOOGLE_CLIENT_ID).requestEmail().build());
+                // sign out first so the picker is shown every time
+                client.signOut().addOnCompleteListener(t -> startActivityForResult(client.getSignInIntent(), GOOGLE_REQ));
+            });
+        }
+
         /** "HH:mm" turns the daily notification on, an empty string turns it off */
         @JavascriptInterface
         public void setDaily(String time) {
@@ -252,6 +273,13 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show();
             }
             pendingFile = null;
+        }
+        if (requestCode == GOOGLE_REQ) {
+            String token = "";
+            int error = 0;
+            try { token = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException.class).getIdToken(); }
+            catch (ApiException e) { if (e.getStatusCode() != 12501) error = e.getStatusCode(); } // 12501: cancelled
+            web.evaluateJavascript("window.__google && window.__google(" + JSONObject.quote(token) + "," + error + ")", null);
         }
         if (requestCode == FILE_REQ && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
