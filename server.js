@@ -189,7 +189,7 @@ function normalizeIdentifier(raw) {
 const publicUser = u => ({ id: u.id, name: u.name, identifier: u.identifier, email: u.email || null, created_at: u.created_at });
 
 /* Google sign-in: returns the verified e-mail of an ID token issued for this app, or null */
-const GOOGLE_CLIENT_ID = '296328567946-dhgifofvvscf0ncshsv2o8ur93ne08sj.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID = '296328567946-n89em5r8uvaci72oh6pdl2innefrfgig.apps.googleusercontent.com';
 async function googleEmail(idToken) {
   try {
     const [head, body, sig] = String(idToken || '').split('.');

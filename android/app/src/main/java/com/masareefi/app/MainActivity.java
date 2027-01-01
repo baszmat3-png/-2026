@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     private static final int SAVE_REQ = 1002;
     private static final int GOOGLE_REQ = 1003;
     // the "Web application" OAuth client: the server accepts ID tokens issued for it
-    private static final String GOOGLE_CLIENT_ID = "296328567946-dhgifofvvscf0ncshsv2o8ur93ne08sj.apps.googleusercontent.com";
+    private static final String GOOGLE_CLIENT_ID = "296328567946-n89em5r8uvaci72oh6pdl2innefrfgig.apps.googleusercontent.com";
     private byte[] pendingFile;
     private String dailyYes = "";
     private WebView web;
