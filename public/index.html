@@ -497,8 +497,17 @@ window.__google=async(idToken,error)=>{
 };
 
 /* ---------- account ---------- */
-function accountSheet(){sheet(`<div class="detail-head"><span class="av" style="margin:0 auto 10px;width:64px;height:64px;font-size:26px;background:linear-gradient(135deg,#16C47F,#0B8A5A)">${esc((USER.name||'?').trim()[0])}</span><b style="font-size:20px">${esc(USER.name)}</b><span class="num">${esc(USER.identifier)}</span></div>
+function userAvatar(style){const p=String(S.photo||'').startsWith('data:image/')?S.photo:'';
+  return `<span class="av" style="${style}background:${p?`url('${esc(p)}') center/cover`:'linear-gradient(135deg,#16C47F,#0B8A5A)'}">${p?'':esc(((USER&&USER.name)||'?').trim()[0])}</span>`}
+/* the photo is cropped to a small square and stored with the data, so it syncs and works offline */
+function readPhoto(inp){const f=inp.files[0];if(!f)return;const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{const c=document.createElement('canvas'),side=Math.min(img.width,img.height);c.width=c.height=192;
+    c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,192,192);URL.revokeObjectURL(url);
+    S.photo=c.toDataURL('image/jpeg',.85);save();render();accountSheet();toast('تم حفظ الصورة ✓')};
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('تعذر قراءة الصورة')};img.src=url}
+function accountSheet(){sheet(`<div class="detail-head">${userAvatar('margin:0 auto 10px;width:64px;height:64px;font-size:26px;')}<b style="font-size:20px">${esc(USER.name)}</b><span class="num">${esc(USER.identifier)}</span></div>
   <label class="field"><span>الاسم</span><input id="accName" value="${esc(USER.name)}"></label>
+  <div class="btns"><button class="btn soft" onclick="$('#photoFile').click()">📷 ${S.photo?'تغيير الصورة':'إضافة صورة'}</button><input type="file" id="photoFile" accept="image/*" hidden onchange="readPhoto(this)"></div>
   <div class="btns"><button class="btn primary" onclick="saveName()">حفظ الاسم</button></div>
   ${window.Android&&Android.googleSignIn?`<div class="lbl">Gmail للمزامنة: ${esc(USER.email||'غير مربوط')}</div><div class="btns"><button class="btn soft" onclick="Android.googleSignIn()">${USER.email?'تغيير البريد':'ربط Gmail'}</button></div>`:''}
   <div class="lbl">تغيير كلمة المرور</div>
@@ -688,7 +697,7 @@ function moreV(){
   const li=(e,c,t,s,fn,right='<span class="chev">‹</span>')=>`<button class="li" onclick="${fn}"><span class="ic" style="background:${c}22">${e}</span><div class="mid"><b>${t}</b>${s?`<span>${s}</span>`:''}</div>${right}</button>`;
   const owe=S.debts.filter(d=>d.dir==='owe').reduce((s,d)=>s+d.amount-d.paid,0),owed=S.debts.filter(d=>d.dir==='owed').reduce((s,d)=>s+d.amount-d.paid,0);
   return `<div class="fade"><div class="top"><h1>المزيد</h1></div>
-  <button class="acct" onclick="accountSheet()"><span class="av" style="background:linear-gradient(135deg,#16C47F,#0B8A5A)">${esc((USER?USER.name:'?').trim()[0])}</span><div class="mid"><b>${esc(USER?USER.name:'')}</b><span class="num">${esc(USER?USER.identifier:'')}</span></div><span class="sync-tag">${{ok:'☁️ متزامن',pending:'⏳ بانتظار المزامنة',sync:'🔄 جاري المزامنة',err:'⚠️ غير متصل'}[syncState]}</span></button>
+  <button class="acct" onclick="accountSheet()">${userAvatar('')}<div class="mid"><b>${esc(USER?USER.name:'')}</b><span class="num">${esc(USER?USER.identifier:'')}</span></div><span class="sync-tag">${{ok:'☁️ متزامن',pending:'⏳ بانتظار المزامنة',sync:'🔄 جاري المزامنة',err:'⚠️ غير متصل'}[syncState]}</span></button>
   <div class="promo"><span class="pe">💡</span><div><b>نصيحة اليوم</b><span>${tip()}</span></div></div>
   <div class="group-t">الأدوات المالية</div>
   <div class="list">
