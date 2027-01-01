@@ -438,7 +438,14 @@ async function boot(){
   }catch(e){if(c&&c.S){S=normState(c.S);REV=c.REV||0;dirty=!!c.dirty}else{S=emptyState()}setSync('err')}
   startApp();if(dirty)scheduleSync();
 }
-function startApp(){$('#auth').classList.remove('show');view='home';render();autoIncome();if(S.pin)showLock('unlock')}
+/* يومياتي takes daily income only, and مصاريف takes expenses only; no transfers for either */
+function fixedWallets(){const d=S.wallets.find(w=>w.name==='يومياتي');if(!d)return;
+  let e=S.wallets.find(w=>w.id==='spend'||w.name==='مصاريف');
+  if(d.only&&e&&e.only)return;
+  if(!e)S.wallets.push(e={id:'spend',name:'مصاريف',color:'#E5484D',initial:0,emoji:'🧾'});
+  Object.assign(d,{only:'income',fixed:true});Object.assign(e,{only:'expense',fixed:true});save()}
+const wrongWallet=(type,...ids)=>ids.map(wById).find(w=>w&&w.only&&w.only!==type);
+function startApp(){$('#auth').classList.remove('show');view='home';fixedWallets();render();autoIncome();if(S.pin)showLock('unlock')}
 function logout(expired){
   clearTimeout(syncTimer);if(USER)ls.del(cacheKey());ls.del(TK);ls.del(UK);
   TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();syncReminders();closeSheet();$('#lock').classList.remove('show');
@@ -776,6 +783,8 @@ function saveTx(){
   if(D.type==='transfer'&&(!D.to||D.wallet===D.to))return toast('اختر محفظتين مختلفتين');
   const old=D.id&&S.tx.find(x=>x.id===D.id);
   if(isLocked(D.wallet,D.type==='transfer'?D.to:null,old&&old.wallet,old&&old.to))return;
+  const bad=wrongWallet(D.type,D.wallet,D.type==='transfer'?D.to:null);
+  if(bad&&!(old&&old.type===D.type&&old.wallet===D.wallet&&old.to===(D.type==='transfer'?D.to:null)))return toast(`محفظة «${bad.name}» ${bad.only==='income'?'للدخل اليومي فقط':'للمصاريف فقط'}`);
   const t={id:D.id||uid(),type:D.type,amount:a,cat:D.type==='transfer'?'transfer':D.cat,wallet:D.wallet,to:D.type==='transfer'?D.to:null,date:D.date||toLocal(new Date()),note:(D.note||'').trim(),priority:D.type==='expense'?D.priority:null,exclude:!!D.exclude};
   if(D.id){const i=S.tx.findIndex(x=>x.id===D.id);S.tx[i]=t}else S.tx.push(t);
   if(!D.id&&D.repeat){const {id,...tpl}=t;(S.repeats=S.repeats||[]).push({id:uid(),tpl,freq:D.freq,count:Math.floor(num(D.count))||0,remind:D.remind,done:0})}
@@ -797,7 +806,7 @@ function repeatHTML(){return `<div class="trow" onclick="setD('repeat',${!D.repe
   <div class="trow" onclick="setD('remind',${!D.remind})"><div class="mid"><b>تذكير</b><span>إشعار على الهاتف في موعد التكرار</span></div><span class="sw ${D.remind?'on':''}"></span></div>`:''}`}
 function addRepeats(){let added=0;const now=new Date();
   for(const r of S.repeats||[]){const t=r.tpl,ws=[t.wallet,t.to].filter(Boolean);
-    if(!ws.every(id=>wById(id)&&!wById(id).locked))continue; /* locked: waits until unlocked */
+    if(!ws.every(id=>wById(id)&&!wById(id).locked)||wrongWallet(t.type,...ws))continue; /* locked: waits until unlocked */
     while((!r.count||r.done<r.count)&&added<500){const due=occurrence(r,r.done+1);if(due>now)break;
       const id=`rep-${r.id}-${++r.done}`;added++;if(!S.tx.some(x=>x.id===id))S.tx.push({...t,id,date:toLocal(due)})}}
   if(added){save();render();toast('أُضيفت معاملات متكررة ✓')}}
@@ -866,7 +875,7 @@ function saveDaily(){const amount=num($('#dayAmt').value),time=$('#dayTime').val
   if(amount<=0)return toast('أدخل مبلغ اليومية');if(!time)return toast('حدد وقت الإشعار');
   let w=S.wallets.find(w=>w.name==='يومياتي');
   if(!w)S.wallets.push(w={id:'daily',name:'يومياتي',color:'#0EA5E9',initial:0,emoji:'💵'});
-  w.fixed=true;S.daily={amount,time,notify:$('#dayNotify').classList.contains('on'),from:toLocal(new Date()).split('T')[0],last:S.daily?S.daily.last:'',wallet:w.id};S.salary=null;
+  w.fixed=true;fixedWallets();S.daily={amount,time,notify:$('#dayNotify').classList.contains('on'),from:toLocal(new Date()).split('T')[0],last:S.daily?S.daily.last:'',wallet:w.id};S.salary=null;
   save();syncDaily();closeSheet();render();toast('تم حفظ اليومية ✓');askDaily()}
 function syncDaily(){window.Android&&Android.setDaily&&Android.setDaily(TOKEN&&S.daily&&S.daily.notify!==false?S.daily.time:'')}
 function addDaily(day){const c=S.daily;if(!c||!wById(c.wallet))return;const id='day-'+day;
