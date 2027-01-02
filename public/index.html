@@ -439,18 +439,23 @@ async function boot(){
   }catch(e){if(c&&c.S){S=normState(c.S);REV=c.REV||0;dirty=!!c.dirty}else{S=emptyState()}setSync('err')}
   startApp();if(dirty)scheduleSync();
 }
-/* يومياتي takes daily income only, and مصاريف takes expenses only; no transfers for either */
-function fixedWallets(){const d=S.wallets.find(w=>w.name==='يومياتي');if(!d)return;
-  let e=S.wallets.find(w=>w.id==='spend'||w.name==='مصاريف');
-  if(d.only&&e&&e.only)return;
-  if(!e)S.wallets.push(e={id:'spend',name:'مصاريف',color:'#E5484D',initial:0,emoji:'🧾'});
-  Object.assign(d,{only:'income',fixed:true});Object.assign(e,{only:'expense',fixed:true});save()}
-/* one time: every earlier expense moves to مصاريف; `was` keeps the old wallet */
-function moveExpenses(){const e=S.wallets.find(w=>w.only==='expense');if(!e||S.expensesMoved)return;
-  const move=t=>{if(t.type==='expense'&&t.wallet!==e.id){t.was=t.wallet;t.wallet=e.id}};
-  S.tx.forEach(move);(S.repeats||[]).forEach(r=>move(r.tpl));S.expensesMoved=true;save()}
+/* يومياتي takes daily income only; no transfers. New expenses default to a fixed wallet per year,
+   «مصاريف 2027». Earlier expenses stay in their own wallets. */
+const yearId=date=>'spend-'+String(date||new Date().getFullYear()).slice(0,4);
+function fixedWallets(){const d=S.wallets.find(w=>w.name==='يومياتي');if(!d)return;let changed=false;
+  const year=y=>{let w=S.wallets.find(x=>x.id==='spend-'+y);if(!w){const i=S.wallets.findIndex(x=>x.id==='spend'||x.only==='expense');
+    w={id:'spend-'+y,name:'مصاريف '+y,color:'#E5484D',initial:0,emoji:'🧾',only:'expense',fixed:true};S.wallets.splice(i<0?S.wallets.length:i,0,w);changed=true}return w};
+  if(d.only!=='income'){Object.assign(d,{only:'income',fixed:true});changed=true}
+  const now=year(new Date().getFullYear());
+  /* `was` is set on expenses an earlier version moved out of their wallet: put them back */
+  const back=t=>{if(t.was&&wById(t.was)){t.wallet=t.was;delete t.was;changed=true;return true}return false};
+  S.tx.forEach(t=>{if(!back(t)&&t.wallet==='spend'){t.wallet=year(t.date.slice(0,4)).id;changed=true}});
+  (S.repeats||[]).forEach(r=>{const t=r.tpl;if(!back(t)&&String(t.wallet).startsWith('spend')&&t.wallet!==now.id){t.wallet=now.id;changed=true}});
+  const old=S.wallets.find(w=>w.id==='spend'); /* the former single مصاريف wallet, once empty */
+  if(old&&!old.initial&&!S.tx.some(t=>t.wallet==='spend'||t.to==='spend')){S.wallets=S.wallets.filter(w=>w!==old);changed=true}
+  if(changed)save()}
 const wrongWallet=(type,...ids)=>ids.map(wById).find(w=>w&&w.only&&w.only!==type);
-function startApp(){$('#auth').classList.remove('show');view='home';fixedWallets();moveExpenses();render();autoIncome();if(S.pin)showLock('unlock')}
+function startApp(){$('#auth').classList.remove('show');view='home';fixedWallets();render();autoIncome();if(S.pin)showLock('unlock')}
 function logout(expired){
   clearTimeout(syncTimer);if(USER)ls.del(cacheKey());ls.del(TK);ls.del(UK);
   TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();syncReminders();closeSheet();$('#lock').classList.remove('show');
@@ -584,9 +589,9 @@ const monthNav=()=>`<div class="mnav"><button onclick="shiftMonth(-1)">›</butt
 
 /* ---------- views ---------- */
 /* this month: received into يومياتي, spent from مصاريف, and the difference */
-function wageCard(y,m){const d=S.wallets.find(w=>w.only==='income'),e=S.wallets.find(w=>w.only==='expense');if(!d||!e)return '';
+function wageCard(y,m){const d=S.wallets.find(w=>w.only==='income');if(!d||!S.wallets.some(w=>w.only==='expense'))return '';
   const of=(type,w)=>sum(S.tx.filter(t=>t.type===type&&t.wallet===w.id&&inMonth(t,y,m)));
-  const got=of('income',d),spent=of('expense',e),left=got-spent;
+  const got=of('income',d),spent=sum(S.wallets.filter(w=>w.only==='expense').map(w=>({amount:of('expense',w)}))),left=got-spent;
   return `<div class="card mt"><div class="kv">
     <div><span>استلمت من اليومية (${MONTHS[m]})</span><b class="pos">${N(money(got))}</b></div>
     <div><span>صرفت من المصاريف</span><b class="neg">${N(money(spent))}</b></div>
@@ -792,16 +797,15 @@ let D=null;
 function openAdd(pre={}){
   if(!S.wallets.length){toast('أضف محفظة أولاً');return walletForm()}
   D={id:null,type:'expense',amount:'',cat:null,wallet:walletFilter||S.wallets[0].id,to:(S.wallets[1]||S.wallets[0]).id,date:toLocal(new Date()),note:'',priority:'basic',exclude:false,repeat:false,freq:'m',count:'',remind:false,...pre};
+  if(!pre.wallet&&!D.id&&!walletFilter&&D.type==='expense'&&wById(yearId(D.date)))D.wallet=yearId(D.date);
   if(D.type==='transfer'&&D.to===D.wallet)D.to=(S.wallets.find(w=>w.id!==D.wallet)||{}).id;
   sheet(addHTML());setTimeout(()=>{const a=$('#amt');if(a&&!D.id)a.focus()},350);
 }
-function setD(k,v){D[k]=v;if(k==='type'){D.cat=null}const st=$('#sheetBody').scrollTop;$('#sheetBody').innerHTML=addHTML();$('#sheetBody').scrollTop=st}
-function wchips(key){ /* every expense goes to مصاريف */
-  const only=D.type==='expense'&&S.wallets.some(w=>w.only==='expense');
-  return `<div class="wchips">${S.wallets.filter(w=>only?w.only==='expense':!wrongWallet(D.type,w.id)).map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
+function setD(k,v){D[k]=v;if(k==='type'){D.cat=null;if(v==='expense'&&!D.id&&!walletFilter&&wById(yearId(D.date)))D.wallet=yearId(D.date)}const st=$('#sheetBody').scrollTop;$('#sheetBody').innerHTML=addHTML();$('#sheetBody').scrollTop=st}
+function wchips(key){return `<div class="wchips">${S.wallets.filter(w=>!wrongWallet(D.type,w.id)).map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
 function addHTML(){
-  const ew=D.type==='expense'&&S.wallets.find(w=>w.only==='expense'),free=not=>(S.wallets.find(w=>w.id!==not&&!wrongWallet(D.type,w.id))||{}).id;
-  if(ew)D.wallet=ew.id;else if(wrongWallet(D.type,D.wallet))D.wallet=free();
+  const ew=D.type==='expense'&&(wById(yearId(D.date))||wById(yearId())),free=not=>(S.wallets.find(w=>w.id!==not&&!wrongWallet(D.type,w.id))||{}).id;
+  if(wrongWallet(D.type,D.wallet))D.wallet=ew?ew.id:free();
   if(D.type==='transfer'&&(D.to===D.wallet||wrongWallet(D.type,D.to)))D.to=free(D.wallet);
   const cats=D.type==='income'?INC:EXP;
   return `<div class="sh-title">${D.id?'تعديل المعاملة':'معاملة جديدة'}</div>
@@ -933,7 +937,7 @@ function askDaily(){const c=S.daily;if(!USER||!c)return;
   const [day,time]=toLocal(new Date()).split('T');
   if(time<c.time||day<=(c.last||'')||$('#sheet').classList.contains('open'))return;
   sheet(`<div class="detail-head"><span class="ic" style="background:#12A15022">💵</span><b style="font-size:18px">هل استلمت يوميتك؟</b><span>${fmt(c.amount)} د.ع</span></div><div class="btns"><button class="btn primary" onclick="closeSheet();addDaily('${day}')">نعم</button><button class="btn ghost" onclick="skipDaily('${day}')">لا</button></div>`)}
-function autoIncome(){if(!USER)return;addRepeats();syncReminders();addSalary();syncDaily();askDaily()}
+function autoIncome(){if(!USER)return;fixedWallets();addRepeats();fixedWallets();syncReminders();addSalary();syncDaily();askDaily()}
 window.__daily=askDaily;
 /* reminder off: add every due day since it was saved, without asking */
 function autoDaily(){const c=S.daily;if(!wById(c.wallet))return;const [today,time]=toLocal(new Date()).split('T');let added=0;
