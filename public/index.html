@@ -802,11 +802,13 @@ function openAdd(pre={}){
   sheet(addHTML());setTimeout(()=>{const a=$('#amt');if(a&&!D.id)a.focus()},350);
 }
 function setD(k,v){D[k]=v;if(k==='type'){D.cat=null;if(v==='expense'&&!D.id&&!walletFilter&&wById(yearId(D.date)))D.wallet=yearId(D.date)}const st=$('#sheetBody').scrollTop;$('#sheetBody').innerHTML=addHTML();$('#sheetBody').scrollTop=st}
-function wchips(key){return `<div class="wchips">${S.wallets.filter(w=>!wrongWallet(D.type,w.id)).map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
+/* the wallet an edited transaction is already saved in stays selectable, even if it is restricted now */
+function savedIn(key){const t=D.id&&S.tx.find(x=>x.id===D.id);return t&&t.type===D.type?t[key]:undefined}
+function wchips(key){return `<div class="wchips">${S.wallets.filter(w=>!wrongWallet(D.type,w.id)||w.id===savedIn(key)).map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
 function addHTML(){
   const ew=D.type==='expense'&&(wById(yearId(D.date))||wById(yearId())),free=not=>(S.wallets.find(w=>w.id!==not&&!wrongWallet(D.type,w.id))||{}).id;
-  if(wrongWallet(D.type,D.wallet))D.wallet=ew?ew.id:free();
-  if(D.type==='transfer'&&(D.to===D.wallet||wrongWallet(D.type,D.to)))D.to=free(D.wallet);
+  if(wrongWallet(D.type,D.wallet)&&D.wallet!==savedIn('wallet'))D.wallet=ew?ew.id:free();
+  if(D.type==='transfer'&&(D.to===D.wallet||wrongWallet(D.type,D.to)&&D.to!==savedIn('to')))D.to=free(D.wallet);
   const cats=D.type==='income'?INC:EXP;
   return `<div class="sh-title">${D.id?'تعديل المعاملة':'معاملة جديدة'}</div>
   <div class="seg ${D.type}">${[['expense','مصروف'],['income','دخل'],['transfer','تحويل']].map(([k,n])=>`<button class="${D.type===k?'on':''}" onclick="setD('type','${k}')">${n}</button>`).join('')}</div>
