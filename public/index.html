@@ -356,6 +356,7 @@ body.dark .toast{background:#E9EEF5;color:#0A0F1A}
   <div style="font-size:44px">🔒</div><h2 id="lockT">أدخل الرقم السري</h2>
   <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
   <div class="pad" id="pad"></div>
+  <button class="btn soft" id="bioBtn" style="display:none" onclick="Android.biometric()">👆 الدخول بالبصمة</button>
 </div>
 
 <script src="report-core.js"></script>
@@ -578,6 +579,14 @@ function shiftMonth(n){let m=cur.m+n,y=cur.y;if(m<0){m=11;y--}if(m>11){m=0;y++}c
 const monthNav=()=>`<div class="mnav"><button onclick="shiftMonth(-1)">›</button><span>${MONTHS[cur.m]} ${cur.y}</span><button onclick="shiftMonth(1)">‹</button></div>`;
 
 /* ---------- views ---------- */
+/* this month: received into يومياتي, spent from مصاريف, and the difference */
+function wageCard(y,m){const d=S.wallets.find(w=>w.only==='income'),e=S.wallets.find(w=>w.only==='expense');if(!d||!e)return '';
+  const of=(type,w)=>sum(S.tx.filter(t=>t.type===type&&t.wallet===w.id&&inMonth(t,y,m)));
+  const got=of('income',d),spent=of('expense',e),left=got-spent;
+  return `<div class="card mt"><div class="kv">
+    <div><span>استلمت من اليومية (${MONTHS[m]})</span><b class="pos">${N(money(got))}</b></div>
+    <div><span>صرفت من المصاريف</span><b class="neg">${N(money(spent))}</b></div>
+    <div><span>الباقي</span><b class="${left<0?'neg':'pos'}">${N(money(left))}</b></div></div></div>`}
 function homeV(){
   const now=new Date(),{y,m}=cur;
   const inc=sumMonth('income',y,m),exp=sumMonth('expense',y,m);
@@ -609,6 +618,7 @@ function homeV(){
       <div class="hero-pill"><span class="arrow down">↑</span><div><div class="t">مصروف ${MONTHS[m]}</div><b>${N(money(exp))}</b></div></div>
     </div>
   </section>
+  ${wageCard(y,m)}
   ${budget}
   <div class="tiles">
     <div class="tile"><span>اليوم</span><b>${N(fmt(tToday))}</b></div>
@@ -739,7 +749,7 @@ function debtsV(){
   <div class="sum2"><div class="g1"><span>لك عند الآخرين</span><b>${N(fmt(rem(owed)))}</b></div><div class="g2"><span>عليك للآخرين</span><b>${N(fmt(rem(owe)))}</b></div></div>
   <div class="seg" style="margin-bottom:14px"><button class="${debtTab==='owed'?'on':''}" onclick="debtTab='owed';render()">لي (${owed.length})</button><button class="${debtTab==='owe'?'on':''}" onclick="debtTab='owe';render()">علي (${owe.length})</button></div>
   ${list.length?list.map(d=>{const p=d.paid/d.amount*100;const r=d.amount-d.paid;const col=d.dir==='owed'?'#12A150':'#E5484D';
-    return `<button class="ditem" onclick="debtDetail('${d.id}')"><div class="dh"><span class="av" style="background:${col}">${esc(d.person.trim()[0]||'؟')}</span><div class="mid"><b>${esc(d.person)}</b><span>${esc(d.note||'')}</span></div>
+    return `<button class="ditem" onclick="debtDetail('${d.id}')"><div class="dh"><span class="av" style="background:${col}">${esc(d.person.trim()[0]||'؟')}</span><div class="mid"><b>${esc(d.person)}</b><span>${d.due?`📅 ${N(esc(d.due))} `:''}${esc(d.note||'')}</span></div>
     ${r<=0?'<span class="done-badge">مسدد ✓</span>':`<span class="rem" style="color:${col}">${N(fmt(r))}</span>`}</div>
     <div class="bar"><i style="width:${Math.min(100,p)}%;background:${col}"></i></div><div class="dfoot"><span>مدفوع ${N(fmt(d.paid))}</span><span>من ${N(fmt(d.amount))}</span></div></button>`}).join('')
   :`<div class="empty"><div class="e">🤝</div>لا توجد ديون هنا</div>`}
@@ -836,6 +846,8 @@ function syncReminders(){if(!window.Android||!Android.setReminders)return;const 
   if(TOKEN)for(const r of S.repeats||[]){if(!r.remind)continue;const t=r.tpl;
     const text=`${t.note||(CATS[t.cat]||{}).n||'تحويل'} · ${fmt(t.amount)} د.ع`;
     for(let n=r.done+1,k=0;k<30&&(!r.count||n<=r.count);n++){const at=occurrence(r,n).getTime();if(at>now){list.push({at,text});k++}}}
+  if(TOKEN)for(const d of S.debts){if(!d.due||d.paid>=d.amount)continue;const at=new Date(d.due+'T09:00').getTime();
+    if(at>now)list.push({at,text:`موعد دين ${d.dir==='owed'?'لك عند':'عليك لـ'} ${d.person} · ${fmt(d.amount-d.paid)} د.ع`})}
   Android.setReminders(JSON.stringify(list))}
 function repeatsSheet(){const l=S.repeats||[];sheet(`<div class="sh-title">المعاملات المتكررة</div>
   ${l.length?`<div class="list">${l.map(r=>{const t=r.tpl;return `<button class="li" onclick="confirmBox('سيتوقف تكرار هذه المعاملة',()=>stopRepeat('${r.id}'))"><div class="mid"><b>${esc(t.note||(CATS[t.cat]||{}).n||'تحويل')} · ${fmt(t.amount)}</b><span>${FREQ[r.freq][0]} · ${r.count?`${r.done} من ${r.count}`:'دائماً'}${r.remind?' · 🔔':''}</span></div><span style="color:var(--red)">إيقاف</span></button>`}).join('')}</div>`
@@ -949,23 +961,24 @@ function catsSheet(){sheet(`<div class="sh-title">الأقسام</div><div class
 
 /* ---------- debts ---------- */
 let DD=null;
-function debtForm(id){const d=id?S.debts.find(x=>x.id===id):null;DD={id,person:d?.person||'',amount:d?fmt(d.amount):'',dir:d?.dir||debtTab,note:d?.note||''};renderDF()}
+function debtForm(id){const d=id?S.debts.find(x=>x.id===id):null;DD={id,person:d?.person||'',amount:d?fmt(d.amount):'',dir:d?.dir||debtTab,note:d?.note||'',due:d?.due||''};renderDF()}
 function renderDF(){sheet(`<div class="sh-title">${DD.id?'تعديل الدين':'دين جديد'}</div>
   <div class="seg"><button class="${DD.dir==='owed'?'on':''}" onclick="DD.dir='owed';renderDF()">أقرضت (لي)</button><button class="${DD.dir==='owe'?'on':''}" onclick="DD.dir='owe';renderDF()">استلفت (علي)</button></div>
   <label class="field"><span>الاسم / الجهة</span><input value="${esc(DD.person)}" oninput="DD.person=this.value" placeholder="مثال: علي"></label>
   <label class="field"><span>المبلغ (د.ع)</span><input inputmode="decimal" value="${DD.amount}" oninput="amtInput(this);DD.amount=this.value" placeholder="0" style="direction:ltr;text-align:right"></label>
   <label class="field"><span>ملاحظة</span><input value="${esc(DD.note)}" oninput="DD.note=this.value" placeholder="مثال: أقساط شهرية"></label>
+  <label class="field"><span>موعد السداد (اختياري، يذكّرك الساعة 9 صباحاً)</span><input type="date" value="${esc(DD.due)}" onchange="DD.due=this.value"></label>
   <div class="btns"><button class="btn primary" onclick="saveDebt()">حفظ</button></div>`)}
 function saveDebt(){if(!DD.person.trim()||num(DD.amount)<=0)return toast('أكمل الاسم والمبلغ');
-  if(DD.id){Object.assign(S.debts.find(x=>x.id===DD.id),{person:DD.person.trim(),amount:num(DD.amount),dir:DD.dir,note:DD.note})}
-  else S.debts.push({id:uid(),person:DD.person.trim(),amount:num(DD.amount),paid:0,dir:DD.dir,note:DD.note,date:toLocal(new Date())});
-  debtTab=DD.dir;save();closeSheet();render();toast('تم الحفظ ✓')}
+  if(DD.id){Object.assign(S.debts.find(x=>x.id===DD.id),{person:DD.person.trim(),amount:num(DD.amount),dir:DD.dir,note:DD.note,due:DD.due})}
+  else S.debts.push({id:uid(),person:DD.person.trim(),amount:num(DD.amount),paid:0,dir:DD.dir,note:DD.note,due:DD.due,date:toLocal(new Date())});
+  debtTab=DD.dir;save();syncReminders();closeSheet();render();toast('تم الحفظ ✓')}
 function debtDetail(id){const d=S.debts.find(x=>x.id===id);const r=d.amount-d.paid;
   sheet(`<div class="detail-head"><span class="av" style="margin:0 auto 10px;width:60px;height:60px;font-size:24px;background:${d.dir==='owed'?'#12A150':'#E5484D'}">${esc(d.person[0])}</span><b>${N(fmt(r))}</b><span>${d.dir==='owed'?'متبقي لك عند':'متبقي عليك لـ'} ${esc(d.person)}</span></div>
-  <div class="kv"><div><span>المبلغ الكلي</span><b>${N(fmt(d.amount))}</b></div><div><span>المدفوع</span><b>${N(fmt(d.paid))}</b></div>${d.note?`<div><span>ملاحظة</span><b>${esc(d.note)}</b></div>`:''}</div>
+  <div class="kv"><div><span>المبلغ الكلي</span><b>${N(fmt(d.amount))}</b></div><div><span>المدفوع</span><b>${N(fmt(d.paid))}</b></div>${d.due?`<div><span>موعد السداد</span><b>${N(esc(d.due))}</b></div>`:''}${d.note?`<div><span>ملاحظة</span><b>${esc(d.note)}</b></div>`:''}</div>
   ${r>0?`${amtField('pay',d.dir==='owed'?'تسجيل دفعة مستلمة':'تسجيل قسط مدفوع')}<div class="btns"><button class="btn primary" onclick="payDebt('${id}')">تسجيل الدفعة</button><button class="btn soft" onclick="payDebt('${id}',true)">تسديد الكل</button></div>`:''}
-  <div class="btns"><button class="btn ghost" onclick="debtForm('${id}')">✏️ تعديل</button><button class="btn danger" onclick="confirmBox('سيتم حذف هذا الدين',()=>{S.debts=S.debts.filter(x=>x.id!=='${id}');save();render()})">🗑️ حذف</button></div>`)}
-function payDebt(id,all){const d=S.debts.find(x=>x.id===id);const v=all?d.amount-d.paid:num($('#pay').value);if(v<=0)return toast('أدخل مبلغ الدفعة');d.paid=Math.min(d.amount,d.paid+v);save();closeSheet();render();toast(d.paid>=d.amount?'🎉 تم تسديد الدين بالكامل':'تم تسجيل الدفعة ✓')}
+  <div class="btns"><button class="btn ghost" onclick="debtForm('${id}')">✏️ تعديل</button><button class="btn danger" onclick="confirmBox('سيتم حذف هذا الدين',()=>{S.debts=S.debts.filter(x=>x.id!=='${id}');save();syncReminders();render()})">🗑️ حذف</button></div>`)}
+function payDebt(id,all){const d=S.debts.find(x=>x.id===id);const v=all?d.amount-d.paid:num($('#pay').value);if(v<=0)return toast('أدخل مبلغ الدفعة');d.paid=Math.min(d.amount,d.paid+v);save();syncReminders();closeSheet();render();toast(d.paid>=d.amount?'🎉 تم تسديد الدين بالكامل':'تم تسجيل الدفعة ✓')}
 
 /* ---------- goals ---------- */
 let GD=null;const G_EMO=['🚘','🏠','🏖️','💍','🎓','📱','💻','🕋','👶','💰'];
@@ -1010,7 +1023,10 @@ function doImport(text){try{const o=JSON.parse(text);if(!Array.isArray(o.wallets
 /* ---------- PIN ---------- */
 let pinBuf='',pinMode='unlock',pinFirst='';
 function buildPad(){$('#pad').innerHTML=[1,2,3,4,5,6,7,8,9,'✕',0,'⌫'].map(k=>`<button onclick="pinKey('${k}')">${k}</button>`).join('')}
-function showLock(mode){pinMode=mode;pinBuf='';pinFirst='';$('#lockT').textContent=mode==='unlock'?'أدخل الرقم السري':'اختر رقماً سرياً من 4 أرقام';$('#lock').classList.add('show');dots()}
+function showLock(mode){pinMode=mode;pinBuf='';pinFirst='';$('#lockT').textContent=mode==='unlock'?'أدخل الرقم السري':'اختر رقماً سرياً من 4 أرقام';$('#lock').classList.add('show');dots();
+  const bio=mode==='unlock'&&!!(window.Android&&Android.canBiometric&&Android.canBiometric());$('#bioBtn').style.display=bio?'':'none';if(bio)Android.biometric()}
+/* called by the Android app after a recognised fingerprint */
+window.__unlock=()=>{if(pinMode==='unlock')$('#lock').classList.remove('show')};
 function dots(){document.querySelectorAll('#dots i').forEach((d,i)=>d.classList.toggle('f',i<pinBuf.length))}
 function pinKey(k){
   if(k==='⌫'){pinBuf=pinBuf.slice(0,-1);return dots()}

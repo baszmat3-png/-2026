@@ -9,9 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -198,6 +201,31 @@ public class MainActivity extends Activity {
                 // sign out first so the picker is shown every time
                 client.signOut().addOnCompleteListener(t -> startActivityForResult(client.getSignInIntent(), GOOGLE_REQ));
             });
+        }
+
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public boolean canBiometric() {
+            if (Build.VERSION.SDK_INT >= 29) {
+                return getSystemService(BiometricManager.class).canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+            return Build.VERSION.SDK_INT >= 28 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
+        }
+
+        /** Asks for a fingerprint and unlocks the PIN screen; the PIN stays available */
+        @JavascriptInterface
+        public void biometric() {
+            if (Build.VERSION.SDK_INT < 28) return;
+            runOnUiThread(() -> new BiometricPrompt.Builder(MainActivity.this)
+                    .setTitle("مصاريفي")
+                    .setNegativeButton("استخدم الرقم السري", getMainExecutor(), (dialog, which) -> { })
+                    .build()
+                    .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            web.evaluateJavascript("window.__unlock && window.__unlock()", null);
+                        }
+                    }));
         }
 
         /** "HH:mm" turns the daily notification on, an empty string turns it off */

@@ -61,7 +61,7 @@ public class DailyReceiver extends BroadcastReceiver {
             JSONArray list = new JSONArray(prefs.getString(LIST, "[]"));
             for (int i = 0; i < list.length(); i++) {
                 JSONObject r = list.getJSONObject(i);
-                if (r.getLong("at") == due) notify(c, 100 + i, "تذكير بمعاملة", r.getString("text"));
+                if (r.getLong("at") == due) notify(c, 100 + i, "تذكير", r.getString("text"));
             }
         } catch (JSONException ignored) {
         }
