@@ -445,8 +445,12 @@ function fixedWallets(){const d=S.wallets.find(w=>w.name==='يومياتي');if(
   if(d.only&&e&&e.only)return;
   if(!e)S.wallets.push(e={id:'spend',name:'مصاريف',color:'#E5484D',initial:0,emoji:'🧾'});
   Object.assign(d,{only:'income',fixed:true});Object.assign(e,{only:'expense',fixed:true});save()}
+/* one time: every earlier expense moves to مصاريف; `was` keeps the old wallet */
+function moveExpenses(){const e=S.wallets.find(w=>w.only==='expense');if(!e||S.expensesMoved)return;
+  const move=t=>{if(t.type==='expense'&&t.wallet!==e.id){t.was=t.wallet;t.wallet=e.id}};
+  S.tx.forEach(move);(S.repeats||[]).forEach(r=>move(r.tpl));S.expensesMoved=true;save()}
 const wrongWallet=(type,...ids)=>ids.map(wById).find(w=>w&&w.only&&w.only!==type);
-function startApp(){$('#auth').classList.remove('show');view='home';fixedWallets();render();autoIncome();if(S.pin)showLock('unlock')}
+function startApp(){$('#auth').classList.remove('show');view='home';fixedWallets();moveExpenses();render();autoIncome();if(S.pin)showLock('unlock')}
 function logout(expired){
   clearTimeout(syncTimer);if(USER)ls.del(cacheKey());ls.del(TK);ls.del(UK);
   TOKEN=null;USER=null;REV=0;dirty=false;S=emptyState();syncDaily();syncReminders();closeSheet();$('#lock').classList.remove('show');
@@ -792,8 +796,13 @@ function openAdd(pre={}){
   sheet(addHTML());setTimeout(()=>{const a=$('#amt');if(a&&!D.id)a.focus()},350);
 }
 function setD(k,v){D[k]=v;if(k==='type'){D.cat=null}const st=$('#sheetBody').scrollTop;$('#sheetBody').innerHTML=addHTML();$('#sheetBody').scrollTop=st}
-function wchips(key){return `<div class="wchips">${S.wallets.map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
+function wchips(key){ /* every expense goes to مصاريف */
+  const only=D.type==='expense'&&S.wallets.some(w=>w.only==='expense');
+  return `<div class="wchips">${S.wallets.filter(w=>only?w.only==='expense':!wrongWallet(D.type,w.id)).map(w=>`<button class="wchip ${D[key]===w.id?'on':''}" onclick="setD('${key}','${w.id}')"><i style="background:${w.color}"></i>${esc(w.name)} <small class="num" style="color:var(--muted);font-weight:500">${fmt(walletBal(w.id))}</small></button>`).join('')}</div>`}
 function addHTML(){
+  const ew=D.type==='expense'&&S.wallets.find(w=>w.only==='expense'),free=not=>(S.wallets.find(w=>w.id!==not&&!wrongWallet(D.type,w.id))||{}).id;
+  if(ew)D.wallet=ew.id;else if(wrongWallet(D.type,D.wallet))D.wallet=free();
+  if(D.type==='transfer'&&(D.to===D.wallet||wrongWallet(D.type,D.to)))D.to=free(D.wallet);
   const cats=D.type==='income'?INC:EXP;
   return `<div class="sh-title">${D.id?'تعديل المعاملة':'معاملة جديدة'}</div>
   <div class="seg ${D.type}">${[['expense','مصروف'],['income','دخل'],['transfer','تحويل']].map(([k,n])=>`<button class="${D.type===k?'on':''}" onclick="setD('type','${k}')">${n}</button>`).join('')}</div>
